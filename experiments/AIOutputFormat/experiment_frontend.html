@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Experiment Runner</title>
+    <!-- Served by experiment_server.py. Styling mirrors summarize_frontend.html. -->
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; padding: 20px; color: #333; }
+        .container { max-width: 1200px; margin: 0 auto; background: white; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); padding: 30px; }
+        h1 { font-size: 28px; margin-bottom: 8px; }
+        .subtitle { color: #666; margin-bottom: 30px; font-size: 14px; }
+        h2 { font-size: 16px; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 10px; }
+        h2 .mini { font-size: 12px; font-weight: 400; color: #0066cc; cursor: pointer; text-decoration: underline; }
+        .row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 30px; margin-bottom: 30px; }
+        @media (max-width: 1024px) { .row { grid-template-columns: 1fr 1fr; } }
+        @media (max-width: 640px) { .row { grid-template-columns: 1fr; } }
+        .checkboxes { border: 1px solid #ddd; border-radius: 4px; padding: 12px; background: #fafafa; max-height: 300px; overflow-y: auto; }
+        .group-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #888; margin: 8px 0 2px; }
+        .group-label:first-child { margin-top: 0; }
+        .checkbox-item { display: flex; align-items: center; padding: 6px 0; border-bottom: 1px solid #eee; }
+        .checkbox-item:last-child { border-bottom: none; }
+        .checkbox-item input { margin-right: 8px; cursor: pointer; }
+        .checkbox-item label { cursor: pointer; flex: 1; }
+        .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+        .tag { font-size: 11px; color: #888; margin-left: 6px; }
+        .field { margin-bottom: 16px; }
+        .field label.top { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+        .field .hint { font-size: 12px; color: #888; margin-top: 4px; }
+        input[type=text], input[type=number] { width: 100%; padding: 8px 10px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; }
+        .inline { display: flex; gap: 16px; flex-wrap: wrap; }
+        .inline label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 14px; }
+        .prompt-preview { border: 1px solid #ddd; border-radius: 4px; background: #fafafa; padding: 12px; font-family: Consolas, 'Monaco', monospace; font-size: 12px; white-space: pre-wrap; max-height: 200px; overflow-y: auto; color: #555; }
+        .command { font-family: Consolas, 'Monaco', monospace; font-size: 12px; background: #1e1e1e; color: #d4d4d4; padding: 12px; border-radius: 4px; word-break: break-all; margin-bottom: 8px; }
+        .estimate { font-size: 13px; color: #666; margin-bottom: 20px; }
+        .controls { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+        button { padding: 10px 20px; border: none; border-radius: 4px; font-size: 14px; font-weight: 500; cursor: pointer; transition: background 0.2s; }
+        button.primary { background: #0066cc; color: white; }
+        button.primary:hover { background: #0052a3; }
+        button.danger { background: #d32f2f; color: white; }
+        button.danger:hover { background: #b71c1c; }
+        button.secondary { background: #e0e0e0; color: #333; }
+        button.secondary:hover { background: #d0d0d0; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .status { padding: 10px 12px; border-radius: 4px; font-size: 14px; margin-bottom: 12px; display: none; }
+        .status.info { display: block; background: #e3f2fd; color: #0d47a1; }
+        .status.success { display: block; background: #e8f5e9; color: #1b5e20; }
+        .status.error { display: block; background: #ffebee; color: #b71c1c; }
+        pre#output { width: 100%; height: 450px; padding: 12px; border: 1px solid #ddd; border-radius: 4px; font-family: Consolas, 'Monaco', monospace; font-size: 12px; line-height: 1.5; background: #fafafa; overflow: auto; white-space: pre-wrap; }
+        .output-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .output-head label { font-size: 13px; color: #666; display: flex; gap: 6px; align-items: center; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>Experiment Runner</h1>
+    <p class="subtitle">Builds and runs an <code>experiment.py</code> command. Output files go to <code>results/</code>.</p>
+
+    <div class="row">
+        <div>
+            <h2>Models <span class="mini" data-toggle="models">all / none</span></h2>
+            <div class="checkboxes" id="models"></div>
+        </div>
+        <div>
+            <h2>Formats <span class="mini" data-toggle="formats">all / none</span></h2>
+            <div class="checkboxes" id="formats"></div>
+        </div>
+        <div>
+            <h2>Prompts <span class="mini" data-toggle="prompts">all / none</span></h2>
+            <div class="checkboxes" id="prompts"></div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div>
+            <div class="field">
+                <label class="top" for="experiments">Experiment name(s)</label>
+                <input type="text" id="experiments" list="experiment-list" placeholder="e.g. animals_big">
+                <datalist id="experiment-list"></datalist>
+                <div class="hint">Comma-separated for several. Letters, digits, underscore only.</div>
+            </div>
+            <div class="field">
+                <label class="top" for="iterations">Iterations</label>
+                <input type="number" id="iterations" min="1" max="99" value="1">
+            </div>
+        </div>
+        <div>
+            <div class="field">
+                <label class="top" for="temperatures">Temperature(s)</label>
+                <input type="text" id="temperatures" placeholder="e.g. 01, 08  (blank = model default)">
+                <div class="hint">2-digit values 00-20 (08 = 0.8). Ignored for models that don't support temperature.</div>
+            </div>
+            <div class="field">
+                <label class="top">Format hardness</label>
+                <div class="inline">
+                    <label><input type="radio" name="hardness" value="soft" checked> soft</label>
+                    <label><input type="radio" name="hardness" value="hard"> hard</label>
+                </div>
+            </div>
+        </div>
+        <div>
+            <div class="field">
+                <label class="top">Options</label>
+                <div class="inline">
+                    <label title="Regenerate all iterations even if output files already exist"><input type="checkbox" id="restart"> Restart (ignore existing files)</label>
+                    <label title="Debug logging to stderr and experiment_run.log"><input type="checkbox" id="debug"> Debug logging</label>
+                </div>
+                <div class="hint">Without Restart, incomplete runs are resumed automatically.</div>
+            </div>
+            <div class="field">
+                <button class="secondary" id="load-last" disabled>Load previous run settings</button>
+                <div class="hint" id="last-run-hint"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="field">
+        <label class="top">Prompt preview <span class="tag" id="preview-name"></span></label>
+        <div class="prompt-preview" id="prompt-preview">Hover over a prompt to preview it.</div>
+    </div>
+
+    <h2>Command</h2>
+    <div class="command" id="command">python experiment.py</div>
+    <div class="estimate" id="estimate"></div>
+
+    <div class="controls">
+        <button class="primary" id="run">Run experiment</button>
+        <button class="danger" id="stop" disabled>Stop</button>
+        <button class="secondary" id="copy">Copy command</button>
+    </div>
+    <div class="status" id="status"></div>
+
+    <div class="output-head">
+        <h2>Output</h2>
+        <label><input type="checkbox" id="autoscroll" checked> Auto-scroll</label>
+    </div>
+    <pre id="output"></pre>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let options = null;     // /api/options payload
+let nextLine = 0;       // index of the next output line to fetch
+let pollTimer = null;
+
+// ---------- rendering ----------
+
+function checkbox(container, value, labelNodes, onHover) {
+    const row = document.createElement('div');
+    row.className = 'checkbox-item';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = value;
+    box.id = container.id + '-' + value;
+    const label = document.createElement('label');
+    label.htmlFor = box.id;
+    labelNodes.forEach(n => label.append(n));
+    row.append(box, label);
+    if (onHover) row.addEventListener('mouseenter', onHover);
+    container.append(row);
+}
+
+function span(cls, text, style) {
+    const s = document.createElement('span');
+    s.className = cls;
+    if (text) s.textContent = text;
+    if (style) Object.assign(s.style, style);
+    return s;
+}
+
+function renderModels() {
+    const box = $('models');
+    let provider = null;
+    options.models.forEach(m => {
+        if (m.provider !== provider) {
+            provider = m.provider;
+            box.append(Object.assign(document.createElement('div'), {className: 'group-label', textContent: provider}));
+        }
+        const nodes = [span('swatch', '', {background: m.color}), m.shortcut, span('tag', m.name)];
+        if (!m.supports_temperature) nodes.push(span('tag', '(no temperature)'));
+        checkbox(box, m.shortcut, nodes);
+    });
+}
+
+function renderFormats() {
+    options.formats.forEach(f => checkbox($('formats'), f.name, [f.name], () => showFormat(f)));
+}
+
+function renderPrompts() {
+    options.prompts.forEach(p => checkbox($('prompts'), p.file, [p.file], () => showPrompt(p)));
+}
+
+function showPrompt(p) {
+    $('preview-name').textContent = p.file;
+    $('prompt-preview').textContent = p.text;
+}
+
+function showFormat(f) {
+    $('preview-name').textContent = `format instruction: ${f.name} (${hardness()})`;
+    $('prompt-preview').textContent = f[hardness()];
+}
+
+function renderExperimentList() {
+    options.existing_experiments.forEach(e => $('experiment-list').append(new Option(e, e)));
+}
+
+// ---------- reading the form ----------
+
+const checked = id => [...$(id).querySelectorAll('input:checked')].map(b => b.value);
+const splitList = text => text.split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
+const hardness = () => document.querySelector('input[name=hardness]:checked').value;
+
+function formParams() {
+    return {
+        models: checked('models'),
+        formats: checked('formats'),
+        prompts: checked('prompts'),
+        experiments: splitList($('experiments').value),
+        temperatures: splitList($('temperatures').value),
+        iterations: parseInt($('iterations').value, 10),
+        hardness: hardness(),
+        restart: $('restart').checked,
+        debug: $('debug').checked,
+    };
+}
+
+function setChecked(id, values) {
+    const wanted = new Set(values || []);
+    $(id).querySelectorAll('input').forEach(b => b.checked = wanted.has(b.value));
+}
+
+function applyLastRun() {
+    const last = options.last_run;
+    if (!last) return;
+    setChecked('models', last.model);
+    const fmts = typeof last.format_type === 'string' ? [last.format_type] : last.format_type;
+    setChecked('formats', (fmts || []).includes('all') ? options.formats.map(f => f.name) : fmts);
+    setChecked('prompts', last.prompts);
+    $('experiments').value = (last.experiments || []).join(', ');
+    $('temperatures').value = (last.temperatures || []).join(', ');
+    $('iterations').value = last.iterations || 1;
+    document.querySelector(`input[name=hardness][value=${last.format_hardness === 'hard' ? 'hard' : 'soft'}]`).checked = true;
+    $('debug').checked = !!last.debug;
+    updatePreview();
+}
+
+// ---------- command preview and size estimate ----------
+
+async function updatePreview() {
+    const p = formParams();
+    try {
+        const r = await fetch('/api/preview', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(p)});
+        $('command').textContent = (await r.json()).command;
+    } catch (e) { /* server unreachable; status poll will report it */ }
+    $('estimate').textContent = estimateText(p);
+}
+
+/** Total model calls = per model: formats x prompts x experiments x iterations x (temps or 1 if unsupported). */
+function estimateText(p) {
+    const bySc = Object.fromEntries(options.models.map(m => [m.shortcut, m]));
+    const temps = Math.max(1, p.temperatures.length);
+    const base = p.formats.length * p.prompts.length * p.experiments.length * (p.iterations || 0);
+    const total = p.models.reduce((sum, m) => sum + base * (bySc[m] && bySc[m].supports_temperature ? temps : 1), 0);
+    return total ? `Up to ${total.toLocaleString()} model call(s) / output files (fewer if resuming).` : '';
+}
+
+// ---------- run control ----------
+
+function setStatus(kind, text) {
+    $('status').className = 'status ' + kind;
+    $('status').textContent = text;
+}
+
+function setRunning(running) {
+    $('run').disabled = running;
+    $('stop').disabled = !running;
+}
+
+async function runExperiment() {
+    const r = await fetch('/api/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(formParams())});
+    const body = await r.json();
+    if (!body.success) { setStatus('error', body.error); return; }
+    $('output').textContent = '';
+    nextLine = 0;
+    setStatus('info', 'Running...');
+    setRunning(true);
+    startPolling();
+}
+
+async function stopExperiment() {
+    if (!confirm('Stop the running experiment? Files already written are kept; re-run without Restart to resume.')) return;
+    const body = await (await fetch('/api/stop', {method: 'POST'})).json();
+    if (!body.success) setStatus('error', body.error);
+}
+
+function startPolling() {
+    if (!pollTimer) pollTimer = setInterval(poll, 1000);
+}
+
+async function poll() {
+    let s;
+    try {
+        s = await (await fetch('/api/status?since=' + nextLine)).json();
+    } catch (e) {
+        setStatus('error', 'Lost contact with experiment_server.py: ' + e.message);
+        return;
+    }
+    if (s.lines.length) {
+        $('output').textContent += s.lines.join('\n') + '\n';
+        if ($('autoscroll').checked) $('output').scrollTop = $('output').scrollHeight;
+    }
+    nextLine = s.next;
+    setRunning(s.running);
+    if (s.running) {
+        setStatus('info', `Running since ${s.started}: ${s.command}`);
+    } else {
+        clearInterval(pollTimer);
+        pollTimer = null;
+        if (s.active) finishStatus(s);
+    }
+}
+
+function finishStatus(s) {
+    if (s.stopped_by_user) setStatus('error', 'Stopped by user. Re-run without Restart to resume.');
+    else if (s.returncode === 0) setStatus('success', 'Experiment finished (exit code 0).');
+    else setStatus('error', `experiment.py exited with code ${s.returncode}. See output above.`);
+}
+
+// ---------- startup ----------
+
+function wireEvents() {
+    document.querySelectorAll('[data-toggle]').forEach(el => el.addEventListener('click', () => {
+        const boxes = [...$(el.dataset.toggle).querySelectorAll('input')];
+        const allOn = boxes.every(b => b.checked);
+        boxes.forEach(b => b.checked = !allOn);
+        updatePreview();
+    }));
+    document.querySelectorAll('input').forEach(el => el.addEventListener('change', updatePreview));
+    ['experiments', 'temperatures', 'iterations'].forEach(id => $(id).addEventListener('input', updatePreview));
+    $('load-last').addEventListener('click', applyLastRun);
+    $('run').addEventListener('click', runExperiment);
+    $('stop').addEventListener('click', stopExperiment);
+    $('copy').addEventListener('click', () => navigator.clipboard.writeText($('command').textContent)
+        .then(() => setStatus('success', 'Command copied to clipboard.')));
+}
+
+function describeLastRun() {
+    const last = options.last_run;
+    if (!last) { $('last-run-hint').textContent = 'No previous run recorded.'; return; }
+    $('load-last').disabled = false;
+    $('last-run-hint').textContent = `From .experiment_last_run.json (${last.timestamp || 'unknown time'})`;
+}
+
+async function init() {
+    try {
+        options = await (await fetch('/api/options')).json();
+    } catch (e) {
+        setStatus('error', 'Could not load options from experiment_server.py: ' + e.message);
+        return;
+    }
+    renderModels();
+    renderFormats();
+    renderPrompts();
+    renderExperimentList();
+    describeLastRun();
+    wireEvents();
+    updatePreview();
+    poll();          // reattach to a run already in progress
+    startPolling();  // poll() stops the timer itself if nothing is running
+}
+
+init();
+</script>
+</body>
+</html>

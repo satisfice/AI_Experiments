@@ -160,12 +160,46 @@ def check_model_access_times(models_to_check: List[str]) -> Dict[str, Optional[f
     return access_times
 
 
-def present_model_access_report(access_times: Dict[str, Optional[float]]) -> bool:
+def confirm_or_assume(question: str, assume_yes: bool) -> bool:
+    """
+    Ask a yes/no question (default yes), or auto-answer yes when assume_yes is set.
+
+    assume_yes is used by non-interactive callers (e.g. experiment_server.py),
+    which have no terminal to answer prompts. The auto-answer is echoed so the
+    decision is visible in the output log.
+    """
+    if assume_yes:
+        click.echo(f"{question} [auto-answered yes: --yes]")
+        return True
+    try:
+        return click.confirm(question, default=True)
+    except click.Abort:
+        return False
+
+
+def normalize_formats(format_type) -> List[str]:
+    """
+    Convert the -f/--format value(s) into an ordered, de-duplicated list of formats.
+
+    Accepts a string, a tuple/list (from the repeatable -f option or
+    prompt_for_format), or an empty value. 'all' anywhere, or no value at all,
+    expands to every format in VALID_FORMATS.
+    """
+    if not format_type:
+        return list(VALID_FORMATS)
+    values = [format_type] if isinstance(format_type, str) else list(format_type)
+    if 'all' in values:
+        return list(VALID_FORMATS)
+    return list(dict.fromkeys(values))
+
+
+def present_model_access_report(access_times: Dict[str, Optional[float]], assume_yes: bool = False) -> bool:
     """
     Present model access times to user and ask for confirmation.
 
     Args:
         access_times: Dict of model access times from check_model_access_times()
+        assume_yes: If True, continue without asking (see confirm_or_assume)
 
     Returns:
         True if user wants to continue, False if user wants to cancel
@@ -197,11 +231,7 @@ def present_model_access_report(access_times: Dict[str, Optional[float]]) -> boo
     click.echo()
 
     # Ask for confirmation
-    try:
-        response = click.confirm("Continue with experiment?", default=True)
-        return response
-    except click.Abort:
-        return False
+    return confirm_or_assume("Continue with experiment?", assume_yes)
 
 
 def generate_filename(timestamp: str, prompt_name: str, experiment: str, model: str, index: int, format_type: str, temp_component: str = None, supports_temp: bool = True, hardness_code: str = 'fs') -> str:
@@ -546,8 +576,8 @@ def prompt_for_format(previous_value=None):
 
 @click.command()
 @click.option('-m', '--model', multiple=True, help=get_model_help())
-@click.option('-f', '--format', 'format_type', type=click.Choice(VALID_FORMATS + ['all']),
-              help='Output format (or "all" to iterate through each format)')
+@click.option('-f', '--format', 'format_type', multiple=True, type=click.Choice(VALID_FORMATS + ['all']),
+              help='Output format, or "all" for every format (can specify multiple times)')
 @click.option('-p', '--prompt', 'prompts', multiple=True, type=click.Path(exists=True),
               help='Path to file containing prompt (can specify multiple times)')
 @click.option('-e', '--experiment', 'experiments', multiple=True, help='Experiment name (can specify multiple times)')
@@ -565,7 +595,11 @@ def prompt_for_format(previous_value=None):
               type=click.Choice(['soft', 'hard']),
               default=None,
               help='Format prompt hardness: soft (brief) or hard (detailed)')
-def main(model, format_type, prompts, experiments, iterations, temperatures, batch_file, debug, restart, format_hardness):
+@click.option('-y', '--yes', 'assume_yes', is_flag=True, default=False,
+              help='Non-interactive: auto-answer yes to confirmations (continue despite '
+                   'unavailable models, resume incomplete runs) and use default temperature '
+                   'if none given. Used by experiment_server.py.')
+def main(model, format_type, prompts, experiments, iterations, temperatures, batch_file, debug, restart, format_hardness, assume_yes):
     """
     Generate LLM outputs with specified format(s), model(s), prompt(s), experiment(s), and temperature(s).
     Logs experiment details and any encoding translations required.
@@ -621,7 +655,7 @@ def main(model, format_type, prompts, experiments, iterations, temperatures, bat
     # Present results and ask for confirmation only if there are problems
     problem_models = [m for m, t in access_times.items() if t is None]
     if problem_models:
-        if not present_model_access_report(access_times):
+        if not present_model_access_report(access_times, assume_yes=assume_yes):
             click.echo(format_error("experiment", "Experiment cancelled by user"), err=True)
             sys.exit(0)
     else:
@@ -642,6 +676,9 @@ def main(model, format_type, prompts, experiments, iterations, temperatures, bat
                 # New style: list
                 previous_formats = tuple(fmt_config) if fmt_config else None
         format_type = prompt_for_format(previous_value=previous_formats)
+
+    # From here on, format_type is always a list of concrete formats ('all' expanded)
+    format_type = normalize_formats(format_type)
 
     if not format_hardness:
         previous_hardness = previous_config.get('format_hardness') if previous_config else None
@@ -670,7 +707,9 @@ def main(model, format_type, prompts, experiments, iterations, temperatures, bat
         previous_iterations = previous_config.get('iterations', 1) if previous_config else 1
         iterations = click.prompt("Enter number of iterations (1-99)", type=click.IntRange(1, 99), default=previous_iterations)
 
-    if not temperatures:
+    if not temperatures and assume_yes:
+        click.echo("No temperature given; using model default temperature [--yes]")
+    elif not temperatures:
         click.echo("Enter temperature values (2-digit format like 08 for 0.8, or leave blank for default)")
         previous_temps = tuple(previous_config.get('temperatures', [])) if previous_config else None
         temperatures = prompt_for_multiple("Enter temperature", previous_value=previous_temps)
@@ -718,19 +757,13 @@ def main(model, format_type, prompts, experiments, iterations, temperatures, bat
             for exp in experiments:
                 for prompt_file in prompts:
                     prompt_name = Path(prompt_file).stem
-                    for fmt in format_type if isinstance(format_type, (list, tuple)) else [format_type]:
-                        if fmt == 'all':
-                            formats_check = VALID_FORMATS
-                        else:
-                            formats_check = [fmt]
-                        for fmt_check in formats_check:
-                            hardness_code = 'fs' if format_hardness == 'soft' else 'fh'
-                            completed = find_completed_iterations(actual_model, exp, prompt_name, fmt_check, hardness_code=hardness_code)
-                            if completed and max(completed.keys()) < iterations:
-                                incomplete_combos.append(
-                                    (m, exp, prompt_file, fmt_check, max(completed.keys()))
-                                )
-                                break
+                    hardness_code = 'fs' if format_hardness == 'soft' else 'fh'
+                    for fmt in format_type:
+                        completed = find_completed_iterations(actual_model, exp, prompt_name, fmt, hardness_code=hardness_code)
+                        if completed and max(completed.keys()) < iterations:
+                            incomplete_combos.append(
+                                (m, exp, prompt_file, fmt, max(completed.keys()))
+                            )
 
         if incomplete_combos and not restart:
             click.echo(f"\nFound {len(set((c[0], c[1], c[2]) for c in incomplete_combos))} incomplete experiment combination(s)")
@@ -741,7 +774,7 @@ def main(model, format_type, prompts, experiments, iterations, temperatures, bat
                 click.echo(f"  ... and {len(incomplete_combos) - 3} more")
             click.echo()
 
-            if not click.confirm("Resume from where you left off?", default=True):
+            if not confirm_or_assume("Resume from where you left off?", assume_yes):
                 resume_mode = False
                 click.echo("Restarting from iteration 1 (may overwrite existing files)\n")
             else:
@@ -764,15 +797,8 @@ def main(model, format_type, prompts, experiments, iterations, temperatures, bat
         logger.info(f"Cached {len(prompts_cache)} prompt file(s)")
 
         # Optimization 2: Cache format instructions (compute once)
-        # format_type can be a string (from command-line) or tuple (from prompt_for_format)
-        if not format_type:
-            formats_to_process = VALID_FORMATS
-        elif isinstance(format_type, str):
-            # Handle string from command-line option
-            formats_to_process = [format_type] if format_type != 'all' else VALID_FORMATS
-        else:
-            # Handle tuple from prompt_for_format
-            formats_to_process = list(format_type)
+        # format_type was already normalized to a list of concrete formats
+        formats_to_process = format_type
         logger.info(f"Formats to process: {', '.join(formats_to_process)}")
 
         logger.info("Pre-computing format instructions...")

@@ -7,8 +7,9 @@ A system for running prompts through LLMs in batch mode and generating outputs i
 1. Ensure Python 3.9+ is installed
 2. Install dependencies:
    ```bash
-   pip install click plotly pyyaml python-dotenv openai anthropic
+   pip install click plotly pyyaml python-dotenv openai anthropic flask
    ```
+   `flask` is needed only for the web front-ends (`experiment_server.py`, `summarize_server.py`).
 3. For local models, install and run Ollama: https://ollama.ai
 
 ## Configuration
@@ -105,10 +106,13 @@ python experiment.py -m <model> -f <format> -p <prompt_file> -e <experiment>
 - `--restart`: Force all iterations to regenerate, even if output files already exist
 - `--debug`: Enable debug logging
 - `--format-hardness`: Format prompt hardness -- `soft` (brief) or `hard` (detailed)
+- `-y, --yes`: Non-interactive mode. Auto-answers yes to "Continue with experiment?" (shown when a model is unreachable) and "Resume from where you left off?", and uses the model default temperature if no `-t` is given. Other missing parameters are still prompted for, so supply them all on the command line. Used by `experiment_server.py`.
+
+Any parameter left off the command line is prompted for interactively, offering the previous run's value (saved in `.experiment_last_run.json`) as a default.
 
 **Resuming interrupted experiments:**
 
-If a run is interrupted, re-running with the same parameters will detect incomplete iterations and prompt to resume. Resuming reuses the original timestamp, preserving set integrity. Use `--restart` to bypass this and regenerate from scratch.
+If a run is interrupted, re-running with the same parameters will detect incomplete iterations and prompt to resume (or resume automatically with `--yes`). Resuming reuses the original timestamp, preserving set integrity. Use `--restart` to bypass this and regenerate from scratch.
 
 **Examples:**
 
@@ -126,6 +130,34 @@ Multiple prompts:
 ```bash
 python experiment.py -m gpt4 -f all -p prompt1.txt -p prompt2.txt -e "test" -i 2
 ```
+
+### experiment_server.py (Experiment Runner web front-end)
+
+A browser front-end for `experiment.py`. Pick models, formats, and prompts from checkbox lists, set experiment name(s), iterations, temperatures, and format hardness, then click **Run experiment**. The server runs `experiment.py --yes` as a subprocess and streams its output to the page.
+
+```bash
+python experiment_server.py [--port PORT] [--host HOST]
+```
+
+Then open http://127.0.0.1:5001 in a browser.
+
+**Parameters:**
+
+- `-h, --help`: Show help
+- `--port`: Port to listen on (default 5001, so it can run alongside `summarize_server.py` on 5000)
+- `--host`: Interface to bind (default `127.0.0.1`, local only; there is no authentication)
+
+**Page features:**
+
+- Models are grouped by provider, with their report colors; models that ignore temperature are marked
+- Hovering a prompt shows its text; hovering a format shows the soft/hard instruction that will be appended
+- **Load previous run settings** fills the form from `.experiment_last_run.json`
+- The exact `experiment.py` command is shown live (with **Copy command**) so any run can be reproduced in a terminal
+- An estimate of the number of model calls / output files is shown before running
+- **Stop** terminates the run; files already written are kept, and re-running without **Restart** resumes
+- Only one experiment runs at a time. Output is buffered on the server, so closing and reopening the page reattaches to a run in progress. Stopping the server (Ctrl+C) also terminates a running experiment.
+
+Experiment names are restricted to letters, digits, and underscore, because `-` separates fields in output filenames.
 
 ### summarize.py
 
@@ -298,6 +330,7 @@ Example:
    ```bash
    python experiment.py -m gpt4 -f all -p animals.prompt -e "animals5" -i 5
    ```
+   or use the browser front-end: `python experiment_server.py`
 3. Consolidate results from output files:
    ```bash
    python summarize.py -a
@@ -310,6 +343,7 @@ Example:
 ## Architecture
 
 - `experiment.py`: CLI entry point for batch LLM generation using Click
+- `experiment_server.py` + `experiment_frontend.html`: Flask web front-end that builds and runs `experiment.py` commands and streams their output
 - `summarize.py`: Parser for output files, consolidates results into JSON with quality analysis
 - `process_single_file.py`: Orchestrates single-file parsing (format detection, per-format parser dispatch via `PARSERS`, item cleanup/quality pipeline, filename metadata extraction)
 - `format_detection.py`: Detects a file's intended format from its extension and validates/detects its actual content style

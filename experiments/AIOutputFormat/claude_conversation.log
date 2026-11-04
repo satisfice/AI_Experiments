@@ -234,3 +234,25 @@ USER: update the conversation log and commit
 CLAUDE: Updated conversation log with all exchanges since last log update. Committing.
 
 ---
+
+USER: What is the difference between this version of animals_random_hard.prompt and the most recent entry in the repository? How would I get this myself via git?
+
+CLAUDE: Whitespace only: three trailing blank lines removed and no final newline; prompt text identical (git diff -w --ignore-blank-lines shows nothing). Explained git diff, git diff -w --ignore-blank-lines, git diff HEAD, git log -1, git show HEAD:<path>, and JetBrains Show Diff.
+
+---
+
+USER: Revert the prompt file to the committed version.
+
+CLAUDE: Ran git restore on animals_random_hard.prompt; file now matches d623b58.
+
+---
+
+USER: Did I ever create an experiment-runner front-end? If not, do that.
+
+CLAUDE: No; only the Summarize front-end (summarize_server.py + summarize_frontend.html) exists. Presented options (Flask page like Summarize / Streamlit-Gradio / click-web / saved run configs). User chose: Flask page, modify experiment.py, separate server, track new files.
+
+Built experiment_server.py (port 5001; /api/options, /api/preview, /api/run, /api/status, /api/stop; one run at a time; output buffered server-side so the page can reattach) and experiment_frontend.html (model/format/prompt checkboxes, prompt and format-instruction preview, load previous run, live command preview with copy, call-count estimate, Run/Stop, streaming output). experiment.py: -f is now repeatable (README already claimed it was); added -y/--yes to auto-answer the "Continue?" and "Resume?" confirmations and skip the temperature prompt; added normalize_formats() and confirm_or_assume() helpers, removing duplicated format-type handling. Smoke-tested validation, streaming, exit codes, Stop, and a real non-interactive experiment.py run with an invalid model. Code Health: experiment_server.py 10.0; experiment.py 3.29 -> 3.39. README updated.
+
+USER: (Mid-task) "Your user interface sucks." Clarified: complaint is about Claude's session conduct, not the web page. Logged in claude_errors.log; specifics not given.
+
+---
