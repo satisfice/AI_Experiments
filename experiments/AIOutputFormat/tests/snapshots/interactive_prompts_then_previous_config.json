@@ -116,7 +116,6 @@
     "temperatures": [
       "07"
     ],
-    "batch_file": null,
     "debug": false,
     "format_hardness": "hard"
   }

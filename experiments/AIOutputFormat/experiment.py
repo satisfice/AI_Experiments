@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 from itertools import product
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import click
 
@@ -53,7 +53,6 @@ class RunContext:
     """Run-wide settings that every FormatJob shares."""
     iterations: int
     format_hardness: str = 'soft'
-    batch_file: Optional[str] = None
     resume_mode: bool = False
     format_instructions: Dict[str, str] = field(default_factory=dict)  # cache: format -> instruction
 
@@ -189,28 +188,18 @@ def format_instruction_for(format_type: str, run: RunContext) -> str:
     return get_format_instruction(format_type, run.format_hardness)
 
 
-def build_prompts(job: FormatJob, run: RunContext) -> List[str]:
-    """Prompts to send: the master prompt, or each batch-file line, plus the format instruction."""
+def build_prompt(job: FormatJob, run: RunContext) -> str:
+    """The prompt to send: the prompt file's text plus the format instruction."""
     format_instruction = format_instruction_for(job.key.format_type, run)
     logger.debug(f"Format instruction: {format_instruction}")
-    if not run.batch_file:
-        return [job.master_prompt + "\n\n" + format_instruction]
-
-    logger.info(f"Loading batch file: {run.batch_file}")
-    with open(run.batch_file, 'r') as f:
-        batch_prompts = [line.rstrip('\n') for line in f if line.strip()]
-    prompts = [p + "\n\n" + format_instruction for p in batch_prompts]
-    logger.info(f"Loaded {len(prompts)} prompts from batch file")
-    return prompts
+    return job.master_prompt + "\n\n" + format_instruction
 
 
-def progress_label(job: FormatJob, prompt_idx: int, prompt_count: int) -> str:
-    """Describe which prompt is being processed, e.g. 'prompt file 1/2 (batch prompt 3/5)'."""
-    batch_part = f"{prompt_idx}/{prompt_count}" if prompt_count > 1 else None
+def progress_label(job: FormatJob) -> str:
+    """Describe which prompt file is being processed, e.g. 'prompt file 1/2'."""
     if job.prompt_file_idx is None or job.total_prompt_files is None:
-        return f"prompt {batch_part}" if batch_part else "prompt"
-    label = f"prompt file {job.prompt_file_idx}/{job.total_prompt_files}"
-    return f"{label} (batch prompt {batch_part})" if batch_part else label
+        return "prompt"
+    return f"prompt file {job.prompt_file_idx}/{job.total_prompt_files}"
 
 
 def report(message: str, level: int = logging.INFO, err: bool = False, exc_info: bool = False) -> None:
@@ -219,24 +208,19 @@ def report(message: str, level: int = logging.INFO, err: bool = False, exc_info:
     logger.log(level, message, exc_info=exc_info)
 
 
-class IterationRef(NamedTuple):
-    """Which batch prompt (1-based) and iteration a generation belongs to."""
-    prompt_idx: int
-    iteration: int
-
-
-def _handle_timeout(model: str, ref: IterationRef, attempt: int) -> None:
+def _handle_timeout(job: FormatJob, iteration: int, attempt: int) -> None:
     """Report a timed-out attempt and, if retries remain, reinitialize the model."""
+    model = job.key.model
     total_attempts = MAX_GENERATION_RETRIES + 1
     timeout_secs = get_model_timeout(model)
-    report(f"TIMEOUT: {model} exceeded {timeout_secs}s on prompt {ref.prompt_idx},"
-           f" iteration {ref.iteration}, attempt {attempt}/{total_attempts}", logging.ERROR, err=True)
+    report(f"TIMEOUT: {model} exceeded {timeout_secs}s on {progress_label(job)},"
+           f" iteration {iteration}, attempt {attempt}/{total_attempts}", logging.ERROR, err=True)
     if attempt <= MAX_GENERATION_RETRIES:
         report(f"Reinitializing {model} before retry {attempt + 1}/{total_attempts}...", logging.WARNING)
         reinitialize_ollama_model(model)
 
 
-def generate_with_retries(job: FormatJob, prompt: str, ref: IterationRef) -> Generation:
+def generate_with_retries(job: FormatJob, prompt: str, iteration: int) -> Generation:
     """Call the model, retrying (after reinitializing) on timeouts only.
 
     Ctrl-C exits the program. Any other error ends this iteration without retry.
@@ -256,10 +240,10 @@ def generate_with_retries(job: FormatJob, prompt: str, ref: IterationRef) -> Gen
             sys.exit(1)
         except TimeoutError:
             result.timed_out = True
-            _handle_timeout(model, ref, attempt)
+            _handle_timeout(job, iteration, attempt)
         except Exception as e:
             result.failed = True
-            report(f"Error processing prompt {ref.prompt_idx}, iteration {ref.iteration}: {type(e).__name__}: {e}",
+            report(f"Error processing {progress_label(job)}, iteration {iteration}: {type(e).__name__}: {e}",
                    logging.ERROR, err=True, exc_info=True)
             return result
     return result
@@ -308,20 +292,20 @@ def pending_iterations(completed: Dict[int, tuple], iterations: int) -> List[int
     return [i for i in range(1, iterations + 1) if i not in completed]
 
 
-def run_iteration(job: FormatJob, prompt: str, ref: IterationRef, timestamp: str) -> Generation:
+def run_iteration(job: FormatJob, prompt: str, iteration: int, timestamp: str) -> Generation:
     """Generate one output and save it. Returns the Generation (saved_file set if written)."""
-    generation = generate_with_retries(job, prompt, ref)
+    generation = generate_with_retries(job, prompt, iteration)
     if generation.retries_exhausted or generation.failed:
         return generation  # nothing to save
     logger.debug(f"Generated output, length: {len(generation.output)} characters")
-    generation.saved_file = save_output(generate_filename(timestamp, job.key, job.temp_tag, ref.iteration), generation)
+    generation.saved_file = save_output(generate_filename(timestamp, job.key, job.temp_tag, iteration), generation)
     return generation
 
 
 def process_format(job: FormatJob, run: RunContext) -> FormatResult:
     """
     Process a single format: append the format instruction and generate run.iterations
-    output files per prompt, skipping iterations already completed when resuming.
+    output files, skipping iterations already completed when resuming.
 
     Stops early, with timed_out=True, if a generation exhausts its timeout retries.
     If job.provider is set, it is used for all generations.
@@ -334,18 +318,16 @@ def process_format(job: FormatJob, run: RunContext) -> FormatResult:
     if not pending:
         return FormatResult([], timestamp)
 
-    prompts = build_prompts(job, run)
+    prompt = build_prompt(job, run)
     result = FormatResult([], timestamp)
-    for prompt_idx, prompt in enumerate(prompts, 1):
-        for iteration in pending:
-            report(f"Processing {progress_label(job, prompt_idx, len(prompts))}, "
-                   f"iteration {iteration}/{iterations}, format {format_type}...")
-            generation = run_iteration(job, prompt, IterationRef(prompt_idx, iteration), timestamp)
-            if generation.retries_exhausted:
-                result.timed_out = True
-                return result
-            if generation.saved_file:
-                result.processed_files.append(generation.saved_file)
+    for iteration in pending:
+        report(f"Processing {progress_label(job)}, iteration {iteration}/{iterations}, format {format_type}...")
+        generation = run_iteration(job, prompt, iteration, timestamp)
+        if generation.retries_exhausted:
+            result.timed_out = True
+            return result
+        if generation.saved_file:
+            result.processed_files.append(generation.saved_file)
 
     logger.info(f"Format {format_type} processing complete. Processed {len(result.processed_files)} files.")
     return result
@@ -522,7 +504,7 @@ def build_run_context(settings: RunSettings, resume_mode: bool) -> RunContext:
     instructions = {fmt: get_format_instruction(fmt, settings.format_hardness) for fmt in settings.formats}
     logger.info(f"Cached {len(instructions)} format instruction(s)")
     return RunContext(iterations=settings.iterations, format_hardness=settings.format_hardness,
-                      batch_file=settings.batch_file, resume_mode=resume_mode, format_instructions=instructions)
+                      resume_mode=resume_mode, format_instructions=instructions)
 
 
 # ---------------------------------------------------------------------------
@@ -796,8 +778,6 @@ def run_batch(settings: RunSettings, resume_mode: bool) -> None:
               help='Number of iterations (1-99, default 1)')
 @click.option('-t', '--temperature', 'temperatures', multiple=True, type=str, default=None,
               help='Temperature parameter (can specify multiple times)')
-@click.option('-b', '--batch-file', type=click.Path(exists=True),
-              help='Optional file with multiple prompts (one per line)')
 @click.option('--debug', is_flag=True, default=False,
               help='Enable debug logging to stdout and file')
 @click.option('--restart', is_flag=True, default=False,

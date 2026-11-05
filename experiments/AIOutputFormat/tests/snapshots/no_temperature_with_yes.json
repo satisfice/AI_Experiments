@@ -76,7 +76,6 @@
     ],
     "iterations": 1,
     "temperatures": [],
-    "batch_file": null,
     "debug": false,
     "format_hardness": "soft"
   }

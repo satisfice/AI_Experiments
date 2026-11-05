@@ -304,3 +304,9 @@ USER: Bug 4
 CLAUDE: Confirmed display_last_run_offer() was referenced nowhere (code, docs, HTML); deleted it from experiment_prompts.py. 14 tests pass; Code Health 10.0.
 
 ---
+
+USER: What does --batch-file refer to? ... Yes, get rid of it.
+
+CLAUDE: Explained: an input file of one prompt per line that replaced the -p prompt text; it could never save more than one line per iteration (filename collision) and showed no sign of use. Removed the -b option, RunSettings/RunContext batch_file, the batch branch of prompt building, the per-prompt loop in process_format and IterationRef; the saved run config no longer has batch_file; timeout/error messages now name the prompt file ("prompt file 1/2") instead of the always-1 batch index. Snapshots re-recorded: no generated file changed; only the batch_file key and those messages. Code Health 10.0 on all three modules.
+
+---

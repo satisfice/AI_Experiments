@@ -229,8 +229,6 @@ def show_previous_config(previous_config: dict) -> None:
     click.echo(f"  Iterations:   {previous_config.get('iterations', 'not set')}")
     click.echo(f"  Temperatures: {joined('temperatures') if previous_config.get('temperatures') else 'default'}")
     click.echo(f"  Format Hardness: {previous_config.get('format_hardness', 'not set')}")
-    if previous_config.get('batch_file'):
-        click.echo(f"  Batch file:   {previous_config.get('batch_file')}")
     click.echo()
 
 

@@ -104,7 +104,6 @@ python experiment.py -m <model> -f <format> -p <prompt_file> -e <experiment>
 - `-t, --temperature`: Temperature value in 2-digit format like 08 for 0.8 (can specify multiple times). Sent to the model as its sampling temperature (Ollama `options.temperature`; OpenAI/Anthropic `temperature`) for providers marked `supports_temperature: true` in `models.json`; other models run once at their default and get `txx` in the filename.
 
   **Note:** before 2026-11-05 the temperature was only written into the filename and never sent to any model, so all earlier `tNN` result files were generated at each model's **default** temperature.
-- `-b, --batch-file`: Optional file with multiple prompts (one per line)
 - `--restart`: Force all iterations to regenerate, even if output files already exist
 - `--debug`: Enable debug logging
 - `--format-hardness`: Format prompt hardness -- `soft` (brief) or `hard` (detailed)

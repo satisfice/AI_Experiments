@@ -52,7 +52,6 @@ class RunSettings:
     experiments: Tuple[str, ...]
     iterations: Optional[int]
     temperatures: Tuple[str, ...]
-    batch_file: Optional[str]
     debug: bool
     format_hardness: Optional[str]
     restart: bool = False
@@ -114,7 +113,6 @@ def save_run_config(settings: RunSettings):
         "experiments": list(settings.experiments or []),
         "iterations": settings.iterations,
         "temperatures": list(settings.temperatures or []),
-        "batch_file": settings.batch_file,
         "debug": settings.debug,
         "format_hardness": settings.format_hardness,
         "timestamp": datetime.now().isoformat()
