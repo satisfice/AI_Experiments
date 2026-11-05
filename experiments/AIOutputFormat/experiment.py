@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import click
 
-from config import (VALID_FORMATS, get_available_models, get_format_instruction, get_model_timeout,
+from config import (VALID_FORMATS, get_available_models, get_format_instruction, get_model_effort, get_model_timeout,
                     model_supports_temperature, parse_temperature, resolve_model_name)
 from ollama_service import ensure_ollama_running
 from providers import CallOptions, generate, get_provider, invoke_ollama, reinitialize_ollama_model
@@ -249,18 +249,21 @@ def generate_with_retries(job: FormatJob, prompt: str, iteration: int) -> Genera
     return result
 
 
-def write_meta_sidecar(filename: str, generation: Generation) -> None:
-    """Write results/meta/<stem>.meta.json recording whether the response was complete."""
+def write_meta_sidecar(filename: str, generation: Generation, effort: Optional[str]) -> None:
+    """Write results/meta/<stem>.meta.json: whether the response was complete, and the
+    thinking effort sent (only for models with an "effort" setting in models.json)."""
     meta_dir = Path("results") / "meta"
     meta_dir.mkdir(exist_ok=True)
     meta = {"responseComplete": generation.response_complete}
     if not generation.response_complete and generation.incomplete_reason:
         meta["incompleteReason"] = generation.incomplete_reason
+    if effort:
+        meta["effort"] = effort
     with open(meta_dir / (Path(filename).stem + ".meta.json"), 'w', encoding='utf-8') as f:
         json.dump(meta, f)
 
 
-def save_output(filename: str, generation: Generation) -> Optional[Tuple[str, bool]]:
+def save_output(filename: str, generation: Generation, effort: Optional[str] = None) -> Optional[Tuple[str, bool]]:
     """Write one output file plus its meta sidecar.
 
     Returns (filename, has_non_ascii), or None if the file already exists (never overwritten).
@@ -273,7 +276,7 @@ def save_output(filename: str, generation: Generation) -> Optional[Tuple[str, bo
     logger.debug(f"Writing output to {output_path}")
     with open(output_path, 'w', encoding='utf-8') as f:  # UTF-8 handles any Unicode characters
         f.write(generation.output)
-    write_meta_sidecar(filename, generation)
+    write_meta_sidecar(filename, generation, effort)
 
     has_non_ascii = any(ord(char) > 127 for char in generation.output)
     logger.info(f"Saved (with non-ASCII): {output_path}" if has_non_ascii else f"Saved: {output_path}")
@@ -298,7 +301,8 @@ def run_iteration(job: FormatJob, prompt: str, iteration: int, timestamp: str) -
     if generation.retries_exhausted or generation.failed:
         return generation  # nothing to save
     logger.debug(f"Generated output, length: {len(generation.output)} characters")
-    generation.saved_file = save_output(generate_filename(timestamp, job.key, job.temp_tag, iteration), generation)
+    filename = generate_filename(timestamp, job.key, job.temp_tag, iteration)
+    generation.saved_file = save_output(filename, generation, get_model_effort(job.key.model))
     return generation
 
 

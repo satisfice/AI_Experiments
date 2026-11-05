@@ -12,7 +12,7 @@ import urllib.error
 from dataclasses import dataclass
 from typing import Callable, Optional
 from dotenv import load_dotenv
-from config import get_model_timeout
+from config import get_model_effort, get_model_timeout
 from utils import format_error, print_error
 
 # Load environment variables from .env file if it exists
@@ -224,18 +224,35 @@ def _openai_send(client, model_name: str, prompt: str, extra: dict) -> tuple:
     return _completion("OpenAI", choice.message.content, choice.finish_reason, "stop")
 
 
-def _anthropic_send(client, model_name: str, prompt: str, _extra: dict) -> tuple:
+ANTHROPIC_MAX_TOKENS = 16000  # thinking counts against this; reference default for non-streaming calls
+
+
+def anthropic_kwargs(model_name: str) -> dict:
+    """Extra messages.create arguments for a Claude model: output_config.effort if models.json sets one."""
+    effort = get_model_effort(model_name)
+    return {"output_config": {"effort": effort}} if effort else {}
+
+
+def _anthropic_send(client, model_name: str, prompt: str, extra: dict) -> tuple:
     # No sampling parameters are sent: since Anthropic API version 2026-10-21 (the
     # default from anthropic SDK 2.x), temperature/top_p/top_k return a 400 on every
     # Claude model, and anthropic 2.6.0's messages.create has no temperature
     # argument. invoke_anthropic refuses a temperature before we get here.
     # Source: https://platform.claude.com/docs/en/api/migration-2026-10-21
+    #
+    # Claude 5.5 models think by default, so content can start with a "thinking"
+    # block; only "text" blocks are the answer. Server-side refusal fallbacks are
+    # deliberately NOT enabled: they would let a different model answer under this
+    # model's name, mislabelling experiment data. A refusal is saved as incomplete
+    # (stop_reason "refusal") instead.
     response = client.messages.create(
         model=model_name,
-        max_tokens=4096,
+        max_tokens=ANTHROPIC_MAX_TOKENS,
         messages=[{"role": "user", "content": prompt}],
+        **extra
     )
-    return _completion("Anthropic", response.content[0].text, response.stop_reason, "end_turn")
+    text = "".join(block.text for block in response.content if block.type == "text")
+    return _completion("Anthropic", text, response.stop_reason, "end_turn")
 
 
 @dataclass(frozen=True)
@@ -252,11 +269,10 @@ OPENAI = SdkSpec("OpenAI", "openai", "OpenAI", "OPENAI_API_KEY", _openai_send)
 ANTHROPIC = SdkSpec("Anthropic", "anthropic", "Anthropic", "ANTHROPIC_API_KEY", _anthropic_send)
 
 
-def _invoke_sdk(spec: SdkSpec, model_name: str, prompt: str, temperature: Optional[float]) -> tuple:
-    """Create the SDK client and send one prompt (temperature omitted when None)."""
+def _invoke_sdk(spec: SdkSpec, model_name: str, prompt: str, extra: dict) -> tuple:
+    """Create the SDK client and send one prompt with the provider-specific extra arguments."""
     client = _sdk_client(spec.package, spec.class_name, spec.label, spec.env_var)
-    return _call_sdk(spec.label, model_name, prompt,
-                     lambda: spec.send(client, model_name, prompt, temperature_kwargs(temperature)))
+    return _call_sdk(spec.label, model_name, prompt, lambda: spec.send(client, model_name, prompt, extra))
 
 
 def invoke_openai(model_name: str, prompt: str, temperature: Optional[float] = None) -> tuple:
@@ -265,7 +281,7 @@ def invoke_openai(model_name: str, prompt: str, temperature: Optional[float] = N
     Returns (response text, complete, incomplete_reason). Raises ValueError if
     OPENAI_API_KEY is not set or the model fails. temperature None = model default.
     """
-    return _invoke_sdk(OPENAI, model_name, prompt, temperature)
+    return _invoke_sdk(OPENAI, model_name, prompt, temperature_kwargs(temperature))
 
 
 def invoke_anthropic(model_name: str, prompt: str, temperature: Optional[float] = None) -> tuple:
@@ -283,7 +299,7 @@ def invoke_anthropic(model_name: str, prompt: str, temperature: Optional[float] 
             f"Anthropic model {model_name} cannot be sent temperature={temperature}: the Anthropic API "
             "rejects temperature on every Claude model (API version 2026-10-21). "
             "Set \"supports_temperature\": false for \"anthropic\" in models.json.")
-    return _invoke_sdk(ANTHROPIC, model_name, prompt, None)
+    return _invoke_sdk(ANTHROPIC, model_name, prompt, anthropic_kwargs(model_name))
 
 
 # ---------------------------------------------------------------------------

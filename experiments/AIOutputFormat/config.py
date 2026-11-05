@@ -3,6 +3,7 @@
 import os
 import json
 import re
+from typing import Optional
 
 
 def load_formats_config():
@@ -63,67 +64,51 @@ def resolve_model_name(model_shortcut: str) -> str:
     return model_shortcut
 
 
-def get_model_color(model_identifier: str) -> str:
+def _entry_matches(model_identifier: str, shortcut: str, full_name: str) -> bool:
+    """True if model_identifier is the shortcut, the full name, or the sanitized
+    (filename) form of the full name."""
+    return model_identifier in (shortcut, full_name, sanitize_model_name(full_name))
+
+
+def find_model_entry(model_identifier: str) -> Optional[dict]:
     """
-    Get the color for a model by shortcut, full name, or sanitized filename name.
+    Find a model's models.json entry by shortcut, full name, or sanitized filename name.
 
     The sanitized name is the full model name with punctuation stripped, which is
     how models appear in result filenames (e.g. 'gpt41nano20250414' for
-    'gpt-4.1-nano-2025-04-14').  Accepting all three forms means adding a new
-    model to models.json with a color is sufficient -- no other code needs to
-    change.
+    'gpt-4.1-nano-2025-04-14'). Accepting all three forms means adding a setting
+    to a model's entry in models.json is sufficient -- no other code needs to change.
 
-    Returns a hex color string.  Falls back to '#999999' (gray) if not found.
+    Returns the entry dict ({} for an old-style string entry, which has no
+    settings), or None if the model is not configured.
     """
-    config = load_models_config()
+    for provider_config in load_models_config().values():
+        for shortcut, model_entry in provider_config.get('models', {}).items():
+            full_name = model_entry.get('name', '') if isinstance(model_entry, dict) else model_entry
+            if _entry_matches(model_identifier, shortcut, full_name):
+                return model_entry if isinstance(model_entry, dict) else {}
+    return None
 
-    for provider, provider_config in config.items():
-        if 'models' in provider_config:
-            for shortcut, model_entry in provider_config['models'].items():
-                if isinstance(model_entry, dict):
-                    full_name = model_entry.get('name', '')
-                    if (model_identifier == shortcut
-                            or model_identifier == full_name
-                            or model_identifier == sanitize_model_name(full_name)):
-                        return model_entry.get('color', '#999999')
-                else:
-                    # Old string format has no color
-                    if (model_identifier == shortcut
-                            or model_identifier == model_entry
-                            or model_identifier == sanitize_model_name(model_entry)):
-                        return '#999999'
 
-    return '#999999'
+def get_model_color(model_identifier: str) -> str:
+    """Hex color for a model (any identifier form); '#999999' (gray) if not configured."""
+    return (find_model_entry(model_identifier) or {}).get('color', '#999999')
 
 
 def get_model_timeout(model_identifier: str, default: int = 600) -> int:
+    """Timeout in seconds for a model (any identifier form): its timeout_seconds, else default."""
+    return (find_model_entry(model_identifier) or {}).get('timeout_seconds', default)
+
+
+def get_model_effort(model_identifier: str) -> Optional[str]:
     """
-    Get the timeout in seconds for a model by shortcut, full name, or sanitized filename name.
+    Thinking effort for a model (any identifier form): its "effort" setting in
+    models.json ('low' ... 'max'), or None to send no effort.
 
-    Accepts the same three forms as get_model_color(): shortcut key, full model name,
-    or sanitized filename name (punctuation stripped).  Adding timeout_seconds to a
-    model entry in models.json is sufficient -- no other code needs to change.
-
-    Returns the configured timeout_seconds value, or default (600) if not configured.
+    Only set it for models that accept output_config.effort (Claude 4.6 and later);
+    Claude Haiku 4.5 rejects the parameter.
     """
-    config = load_models_config()
-
-    for provider, provider_config in config.items():
-        if 'models' in provider_config:
-            for shortcut, model_entry in provider_config['models'].items():
-                if isinstance(model_entry, dict):
-                    full_name = model_entry.get('name', '')
-                    if (model_identifier == shortcut
-                            or model_identifier == full_name
-                            or model_identifier == sanitize_model_name(full_name)):
-                        return model_entry.get('timeout_seconds', default)
-                else:
-                    if (model_identifier == shortcut
-                            or model_identifier == model_entry
-                            or model_identifier == sanitize_model_name(model_entry)):
-                        return default
-
-    return default
+    return (find_model_entry(model_identifier) or {}).get('effort')
 
 
 def get_all_models_with_colors() -> dict:

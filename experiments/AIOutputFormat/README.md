@@ -24,7 +24,7 @@ Edit `models.json` to add or modify model shortcuts. Each provider entry has a `
     "supports_temperature": false,
     "models": {
       "haiku": { "name": "claude-haiku-4-5-20251001", "color": "#FFB6D9" },
-      "sonnet35": { "name": "claude-3-5-sonnet-20241022", "color": "#FF8A7F" }
+      "opus55": { "name": "claude-opus-5-5", "color": "#D63031", "effort": "low" }
     }
   },
   "openai": {
@@ -42,6 +42,14 @@ Edit `models.json` to add or modify model shortcuts. Each provider entry has a `
   }
 }
 ```
+
+Per-model keys: `name` (the provider's model ID), `color` (report color), optional `timeout_seconds` (Ollama request timeout, default 600), and optional `effort` (Claude only: thinking effort `low`/`medium`/`high`/`xhigh`/`max`, sent as `output_config.effort` and recorded in each output's `results/meta/*.meta.json`). Set `effort` only on models that accept it (Claude 4.6 and later); Claude Haiku 4.5 rejects it.
+
+Configured Claude models: `haiku` (Claude Haiku 4.5, kept for existing results), `haiku55`, `sonnet55`, `opus55` (Claude Haiku/Sonnet/Opus 5.5, all at effort `low` so they are compared under the same setting). Notes for Claude:
+
+- Claude models accept no `temperature` (Anthropic API version 2026-10-21 rejects it on every model), so `supports_temperature` stays `false`; a temperature that reaches the Anthropic provider is refused with an error rather than silently dropped.
+- The 5.5 models think before answering (Opus 5.5 cannot turn this off; effort is the only control). Only the answer text is saved; thinking counts against the 16,000-token `max_tokens` cap.
+- Server-side refusal fallbacks are deliberately not used, since they would let another model answer under this model's name. A declined request is saved and marked incomplete (`"incompleteReason": "refusal"` in its meta file).
 
 Use `color_picker.py` to interactively assign or randomize colors instead of editing `models.json` by hand.
 

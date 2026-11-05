@@ -2,10 +2,10 @@
   "console": [
     [
       "exit=0",
-      "Available models: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, llama318b, opus, qwen38b, sonnet35",
+      "Available models: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, haiku55, llama318b, opus55, qwen38b, sonnet55",
       "Enter model #1 (or press Enter to finish, or '0' for previous):  []: llama318b",
       "Enter model #2 (or press Enter to finish, or '0' for previous):  []: nosuchmodel",
-      "[experiment] [<TIME>] ERROR: Model 'nosuchmodel' not found. Available: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, llama318b, opus, qwen38b, sonnet35",
+      "[experiment] [<TIME>] ERROR: Model 'nosuchmodel' not found. Available: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, haiku55, llama318b, opus55, qwen38b, sonnet55",
       "Enter model #2 (or press Enter to finish, or '0' for previous):  []: ",
       "",
       "======================================================================",
@@ -62,7 +62,7 @@
       "  Temperatures: 07",
       "  Format Hardness: hard",
       "",
-      "Available models: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, llama318b, opus, qwen38b, sonnet35",
+      "Available models: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, haiku55, llama318b, opus55, qwen38b, sonnet55",
       "  0) Use previous: llama318b",
       "Enter model #1 (or press Enter to finish, or '0' for previous):  []: 0",
       "",

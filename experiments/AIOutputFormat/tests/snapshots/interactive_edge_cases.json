@@ -2,7 +2,7 @@
   "console": [
     [
       "exit=0",
-      "Available models: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, llama318b, opus, qwen38b, sonnet35",
+      "Available models: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, haiku55, llama318b, opus55, qwen38b, sonnet55",
       "Enter model #1 (or press Enter to finish, or '0' for previous):  []: 0",
       "[experiment] [<TIME>] ERROR: No previous configuration available",
       "Enter model #1 (or press Enter to finish, or '0' for previous):  []: haiku",

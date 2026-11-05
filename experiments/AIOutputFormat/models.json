@@ -29,13 +29,20 @@
         "name": "claude-haiku-4-5-20251001",
         "color": "#FFB6D9"
       },
-      "sonnet35": {
-        "name": "claude-3-5-sonnet-20241022",
-        "color": "#FF8A7F"
+      "haiku55": {
+        "name": "claude-haiku-5-5",
+        "color": "#E75480",
+        "effort": "low"
       },
-      "opus": {
-        "name": "claude-3-opus-20250219",
-        "color": "#D63031"
+      "sonnet55": {
+        "name": "claude-sonnet-5-5",
+        "color": "#FF8A7F",
+        "effort": "low"
+      },
+      "opus55": {
+        "name": "claude-opus-5-5",
+        "color": "#D63031",
+        "effort": "low"
       }
     }
   },
