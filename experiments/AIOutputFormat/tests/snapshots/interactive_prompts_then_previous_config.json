@@ -1,0 +1,123 @@
+{
+  "console": [
+    [
+      "exit=0",
+      "Available models: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, llama318b, opus, qwen38b, sonnet35",
+      "Enter model #1 (or press Enter to finish, or '0' for previous):  []: llama318b",
+      "Enter model #2 (or press Enter to finish, or '0' for previous):  []: nosuchmodel",
+      "[experiment] [<TIME>] ERROR: Model 'nosuchmodel' not found. Available: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, llama318b, opus, qwen38b, sonnet35",
+      "Enter model #2 (or press Enter to finish, or '0' for previous):  []: ",
+      "",
+      "======================================================================",
+      "SANITY CHECK: Testing selected model access times",
+      "======================================================================",
+      "",
+      "Ollama models selected (llama318b); checking the Ollama server...",
+      "",
+      "All selected models are available.",
+      "",
+      "",
+      "Available formats: txt, txt1, md, json, yml, csv, html",
+      "Enter format #1 (or press Enter to finish, or '0' for previous, or type 'all' for all formats):  []: json",
+      "  Added: json",
+      "Enter format #2 (or press Enter to finish, or '0' for previous, or type 'all' for all formats):  []: bogus",
+      "[experiment] [<TIME>] ERROR: Unknown format: bogus. Available: txt, txt1, md, json, yml, csv, html",
+      "Enter format #2 (or press Enter to finish, or '0' for previous, or type 'all' for all formats):  []: json",
+      "  json already selected",
+      "Enter format #3 (or press Enter to finish, or '0' for previous, or type 'all' for all formats):  []: ",
+      "Enter format hardness (soft, hard) [soft]: hard",
+      "Enter prompt file path #1 (or press Enter to finish, or '0' for previous):  []: missing.prompt",
+      "[experiment] [<TIME>] ERROR: File does not exist: missing.prompt",
+      "Enter prompt file path #1 (or press Enter to finish, or '0' for previous):  []: p1.prompt",
+      "Enter prompt file path #2 (or press Enter to finish, or '0' for previous):  []: ",
+      "Enter experiment name #1 (or press Enter to finish, or '0' for previous):  []: e1",
+      "Enter experiment name #2 (or press Enter to finish, or '0' for previous):  []: ",
+      "Enter number of iterations (1-99) [1]: 1",
+      "Enter temperature values (2-digit format like 08 for 0.8, or leave blank for default)",
+      "Enter temperature #1 (or press Enter to finish, or '0' for previous):  []: 07",
+      "Enter temperature #2 (or press Enter to finish, or '0' for previous):  []: ",
+      "Processing prompt file 1/1, iteration 1/1, format json...",
+      "Saved: results/20260101000001-e1-p1-fh-llama318b-t07-01.json",
+      "Experiment log saved: results/20260101000001-e1.log",
+      "",
+      "================================================================================",
+      "EXPERIMENT BATCH COMPLETED SUCCESSFULLY",
+      "================================================================================"
+    ],
+    [
+      "exit=0",
+      "",
+      "======================================================================",
+      "PREVIOUS EXPERIMENT CONFIGURATION (available as Option 0)",
+      "======================================================================",
+      "",
+      "Last run: <ISOTIME>",
+      "",
+      "Configuration:",
+      "  Models:       llama318b",
+      "  Formats:      json",
+      "  Prompts:      p1.prompt",
+      "  Experiments:  e1",
+      "  Iterations:   1",
+      "  Temperatures: 07",
+      "  Format Hardness: hard",
+      "",
+      "Available models: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, llama318b, opus, qwen38b, sonnet35",
+      "  0) Use previous: llama318b",
+      "Enter model #1 (or press Enter to finish, or '0' for previous):  []: 0",
+      "",
+      "======================================================================",
+      "SANITY CHECK: Testing selected model access times",
+      "======================================================================",
+      "",
+      "Ollama models selected (llama318b); checking the Ollama server...",
+      "",
+      "All selected models are available.",
+      "",
+      "",
+      "Available formats: txt, txt1, md, json, yml, csv, html",
+      "  0) Use previous: json",
+      "Enter format #1 (or press Enter to finish, or '0' for previous, or type 'all' for all formats):  []: 0",
+      "Enter format hardness (soft, hard) [hard]: ",
+      "  0) Use previous: p1.prompt",
+      "Enter prompt file path #1 (or press Enter to finish, or '0' for previous):  []: 0",
+      "  0) Use previous: e1",
+      "Enter experiment name #1 (or press Enter to finish, or '0' for previous):  []: 0",
+      "Enter number of iterations (1-99) [1]: ",
+      "Enter temperature values (2-digit format like 08 for 0.8, or leave blank for default)",
+      "  0) Use previous: 07",
+      "Enter temperature #1 (or press Enter to finish, or '0' for previous):  []: 0",
+      "Experiment log saved: results/20260101000001-e1.log",
+      "",
+      "================================================================================",
+      "EXPERIMENT BATCH COMPLETED SUCCESSFULLY",
+      "================================================================================"
+    ]
+  ],
+  "files": {
+    "results/20260101000001-e1-p1-fh-llama318b-t07-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=314\ncafé",
+    "results/20260101000001-e1.log": "Experiment Log\n==============\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: llama3.1:8b\nPrompt: p1.prompt\nFormat(s): json\nTemperature: 07\nIterations: 1\n\nNo files required UTF-8 encoding (all outputs contained only ASCII characters).\n\nTotal Files Generated: 0\nFiles with Non-ASCII Characters: 0\n",
+    "results/meta/20260101000001-e1-p1-fh-llama318b-t07-01.meta.json": "{\"responseComplete\": true}"
+  },
+  "last_run": {
+    "model": [
+      "llama318b"
+    ],
+    "format_type": [
+      "json"
+    ],
+    "prompts": [
+      "p1.prompt"
+    ],
+    "experiments": [
+      "e1"
+    ],
+    "iterations": 1,
+    "temperatures": [
+      "07"
+    ],
+    "batch_file": null,
+    "debug": false,
+    "format_hardness": "hard"
+  }
+}

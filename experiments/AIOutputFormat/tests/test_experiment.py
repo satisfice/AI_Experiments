@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Characterization tests for experiment.py.
+
+Each test runs the real experiment.py CLI end-to-end inside a temporary folder,
+with model calls replaced by a deterministic fake (no network, no API cost).
+The complete observable result -- console output, every file written under
+results/, and the saved .experiment_last_run.json -- is compared against a
+recorded snapshot in tests/snapshots/. Any behaviour change makes a test fail.
+
+Run (from experiments/AIOutputFormat):
+    python -m unittest discover -s tests -v
+
+Re-record snapshots after an INTENDED behaviour change:
+    UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
+    (PowerShell: $env:UPDATE_SNAPSHOTS=1; python -m unittest discover -s tests)
+"""
+
+import json
+import logging
+import os
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from click.testing import CliRunner
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_DIR))
+
+import experiment  # noqa: E402
+
+SNAPSHOT_DIR = Path(__file__).resolve().parent / "snapshots"
+UPDATE = os.environ.get("UPDATE_SNAPSHOTS") == "1"
+
+# Patch targets, kept in one place so the refactor only has to update this table
+# when a function moves to another module.
+PATCH_GENERATE = "experiment.generate"
+PATCH_TIMESTAMP = "experiment.get_first_iteration_timestamp"
+PATCH_ACCESS = "experiment.check_model_access_times"
+PATCH_OLLAMA_START = "experiment.ensure_ollama_running"
+PATCH_REINIT = "experiment.reinitialize_ollama_model"
+
+OLLAMA_MODEL = "llama318b"   # ollama provider, supports temperature
+CLOUD_MODEL = "haiku"        # anthropic provider, no temperature support
+
+# Volatile text in console output, replaced before comparing.
+VOLATILE_PATTERNS = [
+    (re.compile(r"\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\]"), "[<TIME>]"),             # utils.format_error
+    (re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}"), "<LOGTIME>"),           # logging asctime
+    (re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+"), "<ISOTIME>"),            # saved run-config timestamp
+]
+
+
+def fake_output(model_name: str, prompt: str) -> str:
+    """Deterministic model response; non-ASCII for JSON prompts to exercise that path."""
+    lines = ["cat", "dog", f"model={model_name}", f"prompt_chars={len(prompt)}"]
+    if "JSON" in prompt:
+        lines.append("caf\u00e9")
+    return "\n".join(lines)
+
+
+class FakeModels:
+    """Stand-in for providers.generate with scriptable failures."""
+
+    def __init__(self, timeout_models=(), error_on_calls=()):
+        self.timeout_models = set(timeout_models)
+        self.error_on_calls = set(error_on_calls)  # 1-based call numbers that raise ValueError
+        self.calls = 0
+
+    def generate(self, model_name, prompt, provider=None):
+        self.calls += 1
+        if any(model_name.startswith(experiment.resolve_model_name(m)) for m in self.timeout_models):
+            raise TimeoutError("fake timeout")
+        if self.calls in self.error_on_calls:
+            raise ValueError(f"fake error on call {self.calls}")
+        return fake_output(model_name, prompt), True, None
+
+
+class ExperimentCharacterizationTest(unittest.TestCase):
+    """End-to-end snapshot tests for experiment.main."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="experiment_test_"))
+        self.old_cwd = os.getcwd()
+        os.chdir(self.tmp)
+        (self.tmp / "results").mkdir()
+        (self.tmp / "p1.prompt").write_text("List some animals.", encoding="utf-8")
+        (self.tmp / "p2.prompt").write_text("List some random animals, please.", encoding="utf-8")
+        self.ts_counter = 0
+
+    def tearDown(self):
+        root = logging.getLogger()
+        for handler in list(root.handlers):  # release experiment_run.log so the folder can be deleted
+            handler.close()
+            root.removeHandler(handler)
+        os.chdir(self.old_cwd)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    # ----- helpers -----
+
+    def next_timestamp(self):
+        self.ts_counter += 1
+        return f"20260101{self.ts_counter:06d}"
+
+    def run_cli(self, args, fake=None, unavailable=(), user_input=None):
+        """Invoke experiment.main with all external effects faked; return console output."""
+        fake = fake or FakeModels()
+
+        def access_times(models):
+            return {m: (None if m in unavailable else 0.1) for m in models}
+
+        with mock.patch(PATCH_GENERATE, side_effect=fake.generate), \
+                mock.patch(PATCH_TIMESTAMP, side_effect=self.next_timestamp), \
+                mock.patch(PATCH_ACCESS, side_effect=access_times), \
+                mock.patch(PATCH_OLLAMA_START, return_value=True), \
+                mock.patch(PATCH_REINIT, return_value=True):
+            result = CliRunner().invoke(experiment.main, args, input=user_input, catch_exceptions=False)
+        return f"exit={result.exit_code}\n{result.output}"
+
+    def observed_state(self, outputs):
+        """Everything a run leaves behind, normalized for comparison."""
+        files = {}
+        for path in sorted((self.tmp / "results").rglob("*")):
+            if path.is_file():
+                files[path.relative_to(self.tmp).as_posix()] = path.read_text(encoding="utf-8")
+        last_run = None
+        last_run_file = self.tmp / ".experiment_last_run.json"
+        if last_run_file.exists():
+            last_run = json.loads(last_run_file.read_text(encoding="utf-8"))
+            last_run.pop("timestamp", None)
+        return {"console": [self.normalize(o) for o in outputs], "files": files, "last_run": last_run}
+
+    @staticmethod
+    def normalize(text):
+        text = text.replace("\\", "/").replace(str(Path.cwd()).replace("\\", "/"), "<TMP>")
+        for pattern, replacement in VOLATILE_PATTERNS:
+            text = pattern.sub(replacement, text)
+        return text.splitlines()
+
+    def assert_snapshot(self, name, outputs):
+        state = self.observed_state(outputs)
+        snapshot = SNAPSHOT_DIR / f"{name}.json"
+        if UPDATE or not snapshot.exists():
+            SNAPSHOT_DIR.mkdir(exist_ok=True)
+            snapshot.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            if not UPDATE:
+                self.fail(f"Snapshot {snapshot.name} did not exist; recorded it. Re-run to verify.")
+            return
+        expected = json.loads(snapshot.read_text(encoding="utf-8"))
+        self.maxDiff = None
+        self.assertEqual(expected["console"], state["console"], f"console output differs from {snapshot.name}")
+        self.assertEqual(sorted(expected["files"]), sorted(state["files"]), f"set of files differs from {snapshot.name}")
+        self.assertEqual(expected["files"], state["files"], f"file contents differ from {snapshot.name}")
+        self.assertEqual(expected["last_run"], state["last_run"], f"saved run config differs from {snapshot.name}")
+
+    @staticmethod
+    def args(models=(OLLAMA_MODEL, CLOUD_MODEL), formats=("json", "txt"), prompts=("p1.prompt", "p2.prompt"),
+             experiments=("e1",), temps=("01", "08"), iterations=2, hardness="soft", extra=("--yes",)):
+        out = []
+        for flag, values in (("-m", models), ("-f", formats), ("-p", prompts), ("-e", experiments), ("-t", temps)):
+            for v in values:
+                out += [flag, v]
+        out += ["-i", str(iterations), "--format-hardness", hardness]
+        return out + list(extra)
+
+    # ----- scenarios -----
+
+    def test_full_matrix(self):
+        """2 models (one without temperature support) x 2 formats x 2 prompts x 2 temps x 2 iterations."""
+        self.assert_snapshot("full_matrix", [self.run_cli(self.args())])
+
+    def test_two_experiments_hard_all_formats(self):
+        out = self.run_cli(self.args(models=(OLLAMA_MODEL,), formats=("all",), prompts=("p1.prompt",),
+                                     experiments=("e1", "e2"), temps=("05",), iterations=1, hardness="hard"))
+        self.assert_snapshot("two_experiments_hard_all_formats", [out])
+
+    def test_resume_incomplete_run(self):
+        first = self.run_cli(self.args(iterations=1))
+        second = self.run_cli(self.args(iterations=3))
+        self.assert_snapshot("resume_incomplete_run", [first, second])
+
+    def test_restart_flag(self):
+        first = self.run_cli(self.args(iterations=1))
+        second = self.run_cli(self.args(iterations=1, extra=("--yes", "--restart")))
+        self.assert_snapshot("restart_flag", [first, second])
+
+    def test_timeout_skips_model(self):
+        out = self.run_cli(self.args(iterations=1), fake=FakeModels(timeout_models=[OLLAMA_MODEL]))
+        self.assert_snapshot("timeout_skips_model", [out])
+
+    def test_generation_error_skips_iteration(self):
+        out = self.run_cli(self.args(models=(CLOUD_MODEL,), prompts=("p1.prompt",), iterations=3),
+                           fake=FakeModels(error_on_calls=[2, 4]))
+        self.assert_snapshot("generation_error_skips_iteration", [out])
+
+    def test_unavailable_model_continues_with_yes(self):
+        out = self.run_cli(self.args(iterations=1), unavailable=[OLLAMA_MODEL])
+        self.assert_snapshot("unavailable_model_continues_with_yes", [out])
+
+    def test_unavailable_model_declined(self):
+        out = self.run_cli(self.args(iterations=1, extra=()), unavailable=[OLLAMA_MODEL], user_input="n\n")
+        self.assert_snapshot("unavailable_model_declined", [out])
+
+    def test_no_temperature_with_yes(self):
+        out = self.run_cli(self.args(temps=(), iterations=1))
+        self.assert_snapshot("no_temperature_with_yes", [out])
+
+    def test_invalid_temperature(self):
+        out = self.run_cli(self.args(models=(OLLAMA_MODEL,), temps=("25",), iterations=1))
+        self.assert_snapshot("invalid_temperature", [out])
+
+    def test_interactive_prompts_then_previous_config(self):
+        """All parameters typed interactively; second run reuses them via option 0."""
+        typed = "\n".join([
+            OLLAMA_MODEL, "nosuchmodel", "", # models (one rejected), finish
+            "json", "bogus", "json", "",      # formats: add, reject unknown, duplicate, finish
+            "hard",                           # hardness
+            "missing.prompt", "p1.prompt", "",  # prompt files (one missing), finish
+            "e1", "",                         # experiments
+            "1",                              # iterations
+            "07", "",                         # temperatures
+        ]) + "\n"
+        first = self.run_cli([], user_input=typed)
+        reuse = "\n".join(["0", "0", "", "0", "0", "", "0"]) + "\n"
+        second = self.run_cli([], user_input=reuse)
+        self.assert_snapshot("interactive_prompts_then_previous_config", [first, second])
+
+
+if __name__ == "__main__":
+    unittest.main()

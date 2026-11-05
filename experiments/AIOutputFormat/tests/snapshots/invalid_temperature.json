@@ -1,0 +1,21 @@
+{
+  "console": [
+    [
+      "exit=1",
+      "",
+      "======================================================================",
+      "SANITY CHECK: Testing selected model access times",
+      "======================================================================",
+      "",
+      "Ollama models selected (llama318b); checking the Ollama server...",
+      "",
+      "All selected models are available.",
+      "",
+      "",
+      "[experiment] [<TIME>] ERROR: Temperature must be 00-20, got 25",
+      "<LOGTIME> - experiment - ERROR - Temperature must be 00-20, got 25"
+    ]
+  ],
+  "files": {},
+  "last_run": null
+}

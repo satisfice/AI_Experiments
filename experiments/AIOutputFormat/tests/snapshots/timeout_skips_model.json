@@ -1,0 +1,97 @@
+{
+  "console": [
+    [
+      "exit=0",
+      "",
+      "======================================================================",
+      "SANITY CHECK: Testing selected model access times",
+      "======================================================================",
+      "",
+      "Ollama models selected (llama318b); checking the Ollama server...",
+      "",
+      "All selected models are available.",
+      "",
+      "",
+      "Processing prompt file 1/2, iteration 1/1, format json...",
+      "[experiment] [<TIME>] ERROR: TIMEOUT: llama3.1:8b exceeded 300s on prompt 1, iteration 1, attempt 1/4",
+      "<LOGTIME> - experiment - ERROR - TIMEOUT: llama3.1:8b exceeded 300s on prompt 1, iteration 1, attempt 1/4",
+      "Reinitializing llama3.1:8b before retry 2/4...",
+      "<LOGTIME> - experiment - WARNING - Reinitializing llama3.1:8b before retry 2/4...",
+      "[experiment] [<TIME>] ERROR: TIMEOUT: llama3.1:8b exceeded 300s on prompt 1, iteration 1, attempt 2/4",
+      "<LOGTIME> - experiment - ERROR - TIMEOUT: llama3.1:8b exceeded 300s on prompt 1, iteration 1, attempt 2/4",
+      "Reinitializing llama3.1:8b before retry 3/4...",
+      "<LOGTIME> - experiment - WARNING - Reinitializing llama3.1:8b before retry 3/4...",
+      "[experiment] [<TIME>] ERROR: TIMEOUT: llama3.1:8b exceeded 300s on prompt 1, iteration 1, attempt 3/4",
+      "<LOGTIME> - experiment - ERROR - TIMEOUT: llama3.1:8b exceeded 300s on prompt 1, iteration 1, attempt 3/4",
+      "Reinitializing llama3.1:8b before retry 4/4...",
+      "<LOGTIME> - experiment - WARNING - Reinitializing llama3.1:8b before retry 4/4...",
+      "[experiment] [<TIME>] ERROR: TIMEOUT: llama3.1:8b exceeded 300s on prompt 1, iteration 1, attempt 4/4",
+      "<LOGTIME> - experiment - ERROR - TIMEOUT: llama3.1:8b exceeded 300s on prompt 1, iteration 1, attempt 4/4",
+      "[experiment] [<TIME>] ERROR: TIMEOUT: llama3.1:8b exceeded 300s (all retries exhausted) - skipping remaining formats and experiments for this model",
+      "<LOGTIME> - experiment - ERROR - TIMEOUT: llama3.1:8b exceeded 300s (all retries exhausted) - skipping remaining formats and experiments for this model",
+      "Note: claude-haiku-4-5-20251001 does not support temperature. Running once with default settings.",
+      "Processing prompt file 1/2, iteration 1/1, format json...",
+      "Saved: results/20260101000002-e1-p1-fs-claudehaiku4520251001-txx-01.json",
+      "Processing prompt file 1/2, iteration 1/1, format txt...",
+      "Saved: results/20260101000003-e1-p1-fs-claudehaiku4520251001-txx-01.txt",
+      "Processing prompt file 2/2, iteration 1/1, format json...",
+      "Saved: results/20260101000004-e1-p2-fs-claudehaiku4520251001-txx-01.json",
+      "Processing prompt file 2/2, iteration 1/1, format txt...",
+      "Saved: results/20260101000005-e1-p2-fs-claudehaiku4520251001-txx-01.txt",
+      "Experiment log saved: results/20260101000004-e1.log",
+      "",
+      "================================================================================",
+      "[experiment] [<TIME>] ERROR: ",
+      "!!! EXPERIMENT COMPLETED WITH TIMEOUTS !!!",
+      "",
+      "Models that timed out (all retries exhausted) and were skipped:",
+      "  - llama3.1:8b",
+      "",
+      "These models were not processed for remaining experiments.",
+      "<LOGTIME> - experiment - ERROR - ",
+      "!!! EXPERIMENT COMPLETED WITH TIMEOUTS !!!",
+      "",
+      "Models that timed out (all retries exhausted) and were skipped:",
+      "  - llama3.1:8b",
+      "",
+      "These models were not processed for remaining experiments.",
+      "================================================================================"
+    ]
+  ],
+  "files": {
+    "results/20260101000002-e1-p1-fs-claudehaiku4520251001-txx-01.json": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=54\ncafé",
+    "results/20260101000003-e1-p1-fs-claudehaiku4520251001-txx-01.txt": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=60",
+    "results/20260101000004-e1-p2-fs-claudehaiku4520251001-txx-01.json": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=69\ncafé",
+    "results/20260101000004-e1.log": "Experiment Log\n==============\n\nTimestamp: 20260101000004\nExperiment: e1\nModel: claude-haiku-4-5-20251001\nPrompt: p2.prompt\nFormat(s): json, txt\nTemperature: default\nIterations: 1\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000004-e1-p2-fs-claudehaiku4520251001-txx-01.json\n\nTotal Files Generated: 2\nFiles with Non-ASCII Characters: 1\n",
+    "results/20260101000005-e1-p2-fs-claudehaiku4520251001-txx-01.txt": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=75",
+    "results/meta/20260101000002-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
+    "results/meta/20260101000003-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
+    "results/meta/20260101000004-e1-p2-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
+    "results/meta/20260101000005-e1-p2-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}"
+  },
+  "last_run": {
+    "model": [
+      "llama318b",
+      "haiku"
+    ],
+    "format_type": [
+      "json",
+      "txt"
+    ],
+    "prompts": [
+      "p1.prompt",
+      "p2.prompt"
+    ],
+    "experiments": [
+      "e1"
+    ],
+    "iterations": 1,
+    "temperatures": [
+      "01",
+      "08"
+    ],
+    "batch_file": null,
+    "debug": false,
+    "format_hardness": "soft"
+  }
+}

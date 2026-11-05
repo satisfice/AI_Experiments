@@ -1,0 +1,29 @@
+{
+  "console": [
+    [
+      "exit=0",
+      "",
+      "======================================================================",
+      "SANITY CHECK: Testing selected model access times",
+      "======================================================================",
+      "",
+      "Ollama models selected (llama318b); checking the Ollama server...",
+      "",
+      "",
+      "======================================================================",
+      "MODEL ACCESS TIME REPORT",
+      "======================================================================",
+      "",
+      "  ✓ haiku                  0.10s [OK]",
+      "  ✗ llama318b            UNAVAILABLE",
+      "",
+      "Working models: haiku",
+      "[experiment] [<TIME>] ERROR: Unavailable models: llama318b",
+      "",
+      "Continue with experiment? [Y/n]: n",
+      "[experiment] [<TIME>] ERROR: Experiment cancelled by user"
+    ]
+  ],
+  "files": {},
+  "last_run": null
+}
