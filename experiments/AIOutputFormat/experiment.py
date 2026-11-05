@@ -1,44 +1,39 @@
 #!/usr/bin/env python3
+"""Run prompts through LLMs in batch and save each response as an output file in results/.
 
-import click
-import os
+Loops model -> experiment -> temperature -> prompt file -> format -> iteration.
+See README.md for the command-line parameters. Interactive input lives in
+experiment_prompts.py; output naming, resume scanning and saved run settings
+in experiment_files.py.
+"""
+
+import json
 import logging
 import sys
 import time
-from datetime import datetime
-from pathlib import Path
 from dataclasses import dataclass, field
 from itertools import product
-from typing import Any, Callable, List, Dict, NamedTuple, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
-from providers import generate, get_provider, reinitialize_ollama_model, invoke_ollama
+import click
+
+from config import (VALID_FORMATS, get_available_models, get_format_instruction, get_model_timeout,
+                    model_supports_temperature, parse_temperature, resolve_model_name)
 from ollama_service import ensure_ollama_running
-from config import VALID_FORMATS, FORMAT_EXTENSIONS, sanitize_model_name, resolve_model_name, get_available_models, get_format_instruction, model_supports_temperature, parse_temperature, get_model_timeout
-from utils import format_error, print_error
-import json
+from providers import generate, get_provider, invoke_ollama, reinitialize_ollama_model
+from utils import format_error
+from experiment_files import (OutputKey, RunSettings, find_completed_iterations, generate_filename,
+                              get_first_iteration_timestamp, hardness_code_for, load_run_config,
+                              save_run_config, temperature_tag)
+from experiment_prompts import (ask_hardness, ask_iterations, ask_models, ask_temperatures, confirm_or_assume,
+                                nothing_specified, present_model_access_report, previous_value,
+                                prompt_for_format, prompt_for_multiple, require, show_previous_config,
+                                validate_model)
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("experiment")  # fixed name, shared by experiment_files / experiment_prompts
 
-LAST_RUN_FILE = Path(".experiment_last_run.json")
 MAX_GENERATION_RETRIES = 3  # Number of retries after initial attempt on timeout
-
-
-def hardness_code_for(format_hardness: str) -> str:
-    """Filename code for a format hardness: 'fs' (soft) or 'fh' (hard)."""
-    return 'fs' if format_hardness == 'soft' else 'fh'
-
-
-@dataclass(frozen=True)
-class OutputKey:
-    """The filename identity of a series of output files, minus timestamp, temperature and iteration.
-
-    Files are named TIMESTAMP-EXPERIMENT-PROMPT-HARDNESS-MODEL-tNN-II.EXT.
-    """
-    model: str           # resolved (full) model name; sanitized when used in a filename
-    experiment: str
-    prompt_name: str     # prompt file name without extension
-    format_type: str
-    hardness_code: str   # 'fs' or 'fh'
 
 
 @dataclass
@@ -60,135 +55,6 @@ class RunContext:
     batch_file: Optional[str] = None
     resume_mode: bool = False
     format_instructions: Dict[str, str] = field(default_factory=dict)  # cache: format -> instruction
-
-
-@dataclass
-class RunSettings:
-    """All experiment.py command-line parameters (field names match the click options).
-
-    Missing values are filled in interactively by fill_missing_settings. Every field
-    except restart, assume_yes and start_ollama is saved to .experiment_last_run.json.
-    """
-    models: Tuple[str, ...]
-    formats: List[str]
-    prompts: Tuple[str, ...]
-    experiments: Tuple[str, ...]
-    iterations: Optional[int]
-    temperatures: Tuple[str, ...]
-    batch_file: Optional[str]
-    debug: bool
-    format_hardness: Optional[str]
-    restart: bool = False
-    assume_yes: bool = False
-    start_ollama: bool = True
-
-
-def temperature_tag(supports_temp: bool, temp_component: Optional[str]) -> str:
-    """Filename temperature component: 't' + 2 digits, or 'txx' when no temperature applies."""
-    return f"t{temp_component}" if (supports_temp and temp_component is not None) else "txx"
-
-
-def find_completed_iterations(key: OutputKey, temp_filter: Optional[str] = None) -> dict:
-    """
-    Scan results folder to find which iterations exist for this output key and temperature.
-    Returns dict: {iteration_num: (filepath, timestamp), ...}
-    Used to detect incomplete experiments and support resuming.
-
-    temp_filter: temperature glob component to match exactly (e.g. 't01', 'txx').
-                 None matches any temperature — use for existence checks, not resume.
-    """
-    completed = {}
-    results_dir = Path("results")
-
-    if not results_dir.exists():
-        return completed
-
-    ext = FORMAT_EXTENSIONS.get(key.format_type, key.format_type)
-    model_name = sanitize_model_name(key.model)
-    temp_glob = temp_filter if temp_filter is not None else "*"
-
-    # Search for files matching pattern: TIMESTAMP-EXPERIMENT-PROMPT-HARDNESS-MODEL-tNN-NN.FORMAT
-    pattern = f"*-{key.experiment}-{key.prompt_name}-{key.hardness_code}-{model_name}-{temp_glob}-*.{ext}"
-    for filepath in results_dir.glob(pattern):
-        try:
-            stem = filepath.stem
-            parts = stem.split('-')
-            # iteration is last part; timestamp is first part (14 digits)
-            iteration_str = parts[-1]
-            iteration = int(iteration_str)
-            timestamp = parts[0]
-            completed[iteration] = (filepath, timestamp)
-        except (ValueError, IndexError):
-            pass
-
-    return completed
-
-
-def save_run_config(settings: RunSettings):
-    """Save experiment configuration to file for quick re-run.
-
-    Key names ('model', 'format_type') are kept for compatibility with existing
-    files and with experiment_server.py, which reads this file.
-    """
-    config = {
-        "model": list(settings.models or []),
-        "format_type": list(settings.formats or []),
-        "prompts": list(settings.prompts or []),
-        "experiments": list(settings.experiments or []),
-        "iterations": settings.iterations,
-        "temperatures": list(settings.temperatures or []),
-        "batch_file": settings.batch_file,
-        "debug": settings.debug,
-        "format_hardness": settings.format_hardness,
-        "timestamp": datetime.now().isoformat()
-    }
-    try:
-        with open(LAST_RUN_FILE, 'w') as f:
-            json.dump(config, f, indent=2)
-        logger.debug(f"Saved run configuration to {LAST_RUN_FILE}")
-    except Exception as e:
-        logger.warning(f"Could not save run configuration: {e}")
-
-
-def load_run_config():
-    """Load previous experiment configuration from file."""
-    if not LAST_RUN_FILE.exists():
-        return None
-    try:
-        with open(LAST_RUN_FILE, 'r') as f:
-            config = json.load(f)
-        logger.debug(f"Loaded run configuration from {LAST_RUN_FILE}")
-        return config
-    except Exception as e:
-        logger.warning(f"Could not load run configuration: {e}")
-        return None
-
-
-def display_last_run_offer(config):
-    """Display previous run configuration and ask if user wants to use it."""
-    click.echo("\n" + "=" * 70)
-    click.echo("PREVIOUS EXPERIMENT CONFIGURATION")
-    click.echo("=" * 70 + "\n")
-
-    timestamp = config.get("timestamp", "unknown")
-    click.echo(f"Last run: {timestamp}\n")
-
-    click.echo("Configuration:")
-    click.echo(f"  Models:       {', '.join(config.get('model', []))}")
-    click.echo(f"  Format:       {config.get('format_type', 'not set')}")
-    click.echo(f"  Prompts:      {', '.join(config.get('prompts', []))}")
-    click.echo(f"  Experiments:  {', '.join(config.get('experiments', []))}")
-    click.echo(f"  Iterations:   {config.get('iterations', 'not set')}")
-    click.echo(f"  Temperatures: {', '.join(config.get('temperatures', [])) if config.get('temperatures') else 'default'}")
-    if config.get('batch_file'):
-        click.echo(f"  Batch file:   {config.get('batch_file')}")
-    click.echo()
-
-    try:
-        use_previous = click.confirm("Use previous configuration?", default=True)
-        return use_previous
-    except click.Abort:
-        return False
 
 
 def check_model_access_times(models_to_check: List[str]) -> Dict[str, Optional[float]]:
@@ -233,23 +99,6 @@ def check_model_access_times(models_to_check: List[str]) -> Dict[str, Optional[f
     return access_times
 
 
-def confirm_or_assume(question: str, assume_yes: bool) -> bool:
-    """
-    Ask a yes/no question (default yes), or auto-answer yes when assume_yes is set.
-
-    assume_yes is used by non-interactive callers (e.g. experiment_server.py),
-    which have no terminal to answer prompts. The auto-answer is echoed so the
-    decision is visible in the output log.
-    """
-    if assume_yes:
-        click.echo(f"{question} [auto-answered yes: --yes]")
-        return True
-    try:
-        return click.confirm(question, default=True)
-    except click.Abort:
-        return False
-
-
 def normalize_formats(format_type) -> List[str]:
     """
     Convert the -f/--format value(s) into an ordered, de-duplicated list of formats.
@@ -282,62 +131,6 @@ def start_ollama_if_needed(models: List[str], allowed: bool) -> None:
     click.echo(f"Ollama models selected ({', '.join(ollama_models)}); checking the Ollama server...")
     ensure_ollama_running(echo=click.echo)
     click.echo()
-
-
-def present_model_access_report(access_times: Dict[str, Optional[float]], assume_yes: bool = False) -> bool:
-    """
-    Present model access times to user and ask for confirmation.
-
-    Args:
-        access_times: Dict of model access times from check_model_access_times()
-        assume_yes: If True, continue without asking (see confirm_or_assume)
-
-    Returns:
-        True if user wants to continue, False if user wants to cancel
-    """
-    click.echo("\n" + "=" * 70)
-    click.echo("MODEL ACCESS TIME REPORT")
-    click.echo("=" * 70 + "\n")
-
-    working_models = []
-    problem_models = []
-
-    for model, elapsed in sorted(access_times.items()):
-        if elapsed is None:
-            problem_models.append(model)
-            click.echo(f"  ✗ {model:<20} UNAVAILABLE")
-        else:
-            working_models.append((model, elapsed))
-            status = "OK" if elapsed < 5 else "SLOW" if elapsed < 10 else "VERY SLOW"
-            click.echo(f"  ✓ {model:<20} {elapsed:6.2f}s [{status}]")
-
-    click.echo()
-
-    if working_models:
-        click.echo(f"Working models: {', '.join([m[0] for m in working_models])}")
-
-    if problem_models:
-        click.echo(format_error("experiment", f"Unavailable models: {', '.join(problem_models)}"), err=True)
-
-    click.echo()
-
-    # Ask for confirmation
-    return confirm_or_assume("Continue with experiment?", assume_yes)
-
-
-def generate_filename(timestamp: str, key: OutputKey, temp_tag: str, index: int) -> str:
-    """
-    Generate output filename: YYYYMMDDHHMMSS-experimentname-promptname-hardnessf-modelname-tNN-nn.ext
-    where hardnessf is 'fs' (soft) or 'fh' (hard), and tNN is temp_tag (two digits or "xx").
-    """
-    ext = FORMAT_EXTENSIONS[key.format_type]
-    sanitized_model = sanitize_model_name(key.model)
-    return f"{timestamp}-{key.experiment}-{key.prompt_name}-{key.hardness_code}-{sanitized_model}-{temp_tag}-{index:02d}.{ext}"
-
-
-def get_first_iteration_timestamp() -> str:
-    """Return current timestamp for output files (YYYYMMDDHHmmss)."""
-    return datetime.now().strftime("%Y%m%d%H%M%S")
 
 
 def get_model_help():
@@ -556,212 +349,9 @@ def process_format(job: FormatJob, run: RunContext) -> FormatResult:
     return result
 
 
-def prompt_for_multiple(prompt_text, is_path=False, validate_fn=None, previous_value=None):
-    """
-    Prompt user for multiple values. Press Enter to finish.
-    If is_path=True, verify files exist.
-    If validate_fn provided, calls it with the value and expects (is_valid, error_msg) tuple.
-    If previous_value provided (tuple), offer Option 0 to use previous configuration.
-    """
-    values = []
-    index = 1
-
-    # Show Option 0 if previous value exists
-    if previous_value:
-        click.echo(f"  0) Use previous: {', '.join(previous_value)}")
-
-    while True:
-        if is_path:
-            prompt_msg = f"{prompt_text} #{index} (or press Enter to finish, or '0' for previous): "
-        else:
-            prompt_msg = f"{prompt_text} #{index} (or press Enter to finish, or '0' for previous): "
-
-        value = click.prompt(prompt_msg, default='').strip()
-
-        # Check for Option 0 (use previous)
-        if value == '0':
-            if previous_value:
-                return previous_value
-            else:
-                click.echo(format_error("experiment", "No previous configuration available"), err=True)
-                continue
-
-        # Empty input finishes
-        if not value:
-            break
-
-        # Validate file exists if needed
-        if is_path and not Path(value).exists():
-            click.echo(format_error("experiment", f"File does not exist: {value}"), err=True)
-            continue
-
-        # Validate with custom function if provided
-        if validate_fn:
-            is_valid, error_msg = validate_fn(value)
-            if not is_valid:
-                click.echo(format_error("experiment", error_msg), err=True)
-                continue
-
-        values.append(value)
-        index += 1
-
-    return tuple(values)
-
-
-def validate_model(model_name):
-    """
-    Validate that a model name is supported (configured in models.json).
-    Returns (is_valid, error_msg) tuple.
-    """
-    available = get_available_models()
-    all_shortcuts = []
-    for provider, models_dict in available.items():
-        all_shortcuts.extend(models_dict.keys())
-
-    # Check if it's a known shortcut
-    if model_name in all_shortcuts:
-        return True, ""
-
-    # Check if it resolves to a known model via resolve_model_name
-    resolved = resolve_model_name(model_name)
-    if resolved != model_name:  # It was resolved to something
-        return True, ""
-
-    # Not found
-    available_str = ', '.join(sorted(all_shortcuts))
-    return False, f"Model '{model_name}' not found. Available: {available_str}"
-
-
-def prompt_for_format(previous_value=None):
-    """
-    Prompt user to select output format(s).
-    Returns tuple of formats. If user types 'all', returns all valid formats.
-    If previous_value provided (tuple), offer Option 0 to use previous configuration.
-    Press Enter with no input to finish selection.
-    """
-    click.echo("Available formats: " + ", ".join(VALID_FORMATS))
-
-    # Show Option 0 if previous value exists
-    if previous_value:
-        click.echo(f"  0) Use previous: {', '.join(previous_value)}")
-
-    selected_formats = []
-    index = 1
-
-    while True:
-        prompt_msg = f"Enter format #{index} (or press Enter to finish, or '0' for previous, or type 'all' for all formats): "
-        fmt = click.prompt(prompt_msg, default='').strip()
-
-        # Check for Option 0 (use previous)
-        if fmt == '0':
-            if previous_value:
-                return previous_value
-            else:
-                click.echo(format_error("experiment", "No previous configuration available"), err=True)
-                continue
-
-        # Empty input finishes
-        if not fmt:
-            if not selected_formats:
-                click.echo(format_error("experiment", "At least one format is required"), err=True)
-                continue
-            return tuple(selected_formats)
-
-        # User selected all - return all valid formats
-        if fmt == 'all':
-            return tuple(VALID_FORMATS)
-
-        # Validate format
-        if fmt not in VALID_FORMATS:
-            click.echo(format_error("experiment", f"Unknown format: {fmt}. Available: {', '.join(VALID_FORMATS)}"), err=True)
-            continue
-
-        # Add format if not duplicate
-        if fmt not in selected_formats:
-            selected_formats.append(fmt)
-            click.echo(f"  Added: {fmt}")
-        else:
-            click.echo(f"  {fmt} already selected")
-
-        index += 1
-
-
 # ---------------------------------------------------------------------------
 # Gathering parameters (command line first, interactive prompts for the rest)
 # ---------------------------------------------------------------------------
-
-def previous_value(previous_config: Optional[dict], key: str) -> Optional[tuple]:
-    """A list value from the previous run's config as a tuple, or None if absent/empty."""
-    if not previous_config:
-        return None
-    value = previous_config.get(key, [])
-    if isinstance(value, str):  # old-style configs stored a single format as a string
-        value = [value] if value else []
-    return tuple(value) if value else None
-
-
-def nothing_specified(settings: RunSettings) -> bool:
-    """True if none of models, formats, prompts or experiments came from the command line."""
-    return not (settings.models or settings.formats or settings.prompts or settings.experiments)
-
-
-def show_previous_config(previous_config: dict) -> None:
-    """Display the previous run's configuration, which the prompts offer as Option 0."""
-    def joined(key):
-        return ', '.join(previous_config.get(key, []))
-
-    fmt_config = previous_config.get('format_type', [])
-    click.echo("\n" + "=" * 70)
-    click.echo("PREVIOUS EXPERIMENT CONFIGURATION (available as Option 0)")
-    click.echo("=" * 70 + "\n")
-    click.echo(f"Last run: {previous_config.get('timestamp', 'unknown')}\n")
-    click.echo("Configuration:")
-    click.echo(f"  Models:       {joined('model')}")
-    click.echo(f"  Formats:      {fmt_config if isinstance(fmt_config, str) else ', '.join(fmt_config)}")
-    click.echo(f"  Prompts:      {joined('prompts')}")
-    click.echo(f"  Experiments:  {joined('experiments')}")
-    click.echo(f"  Iterations:   {previous_config.get('iterations', 'not set')}")
-    click.echo(f"  Temperatures: {joined('temperatures') if previous_config.get('temperatures') else 'default'}")
-    click.echo(f"  Format Hardness: {previous_config.get('format_hardness', 'not set')}")
-    if previous_config.get('batch_file'):
-        click.echo(f"  Batch file:   {previous_config.get('batch_file')}")
-    click.echo()
-
-
-def require(values: tuple, what: str) -> tuple:
-    """Exit with an error if a required multi-value parameter ended up empty."""
-    if not values:
-        click.echo(format_error("experiment", f"At least one {what} is required"), err=True)
-        sys.exit(1)
-    return values
-
-
-def all_model_shortcuts() -> List[str]:
-    """Every model shortcut configured in models.json."""
-    return [shortcut for models_dict in get_available_models().values() for shortcut in models_dict]
-
-
-def ask_models(previous_config: Optional[dict]) -> tuple:
-    click.echo(f"Available models: {', '.join(sorted(all_model_shortcuts()))}")
-    return require(prompt_for_multiple("Enter model", validate_fn=validate_model,
-                                       previous_value=previous_value(previous_config, 'model')), "model")
-
-
-def ask_hardness(previous_config: Optional[dict]) -> str:
-    previous_hardness = previous_config.get('format_hardness') if previous_config else None
-    return click.prompt("Enter format hardness", type=click.Choice(['soft', 'hard']),
-                        default=previous_hardness or 'soft', show_default=True)
-
-
-def ask_iterations(previous_config: Optional[dict]) -> int:
-    previous_iterations = previous_config.get('iterations', 1) if previous_config else 1
-    return click.prompt("Enter number of iterations (1-99)", type=click.IntRange(1, 99), default=previous_iterations)
-
-
-def ask_temperatures(previous_config: Optional[dict]) -> tuple:
-    click.echo("Enter temperature values (2-digit format like 08 for 0.8, or leave blank for default)")
-    return prompt_for_multiple("Enter temperature", previous_value=previous_value(previous_config, 'temperatures'))
-
 
 def check_models_available(settings: RunSettings) -> None:
     """Start Ollama if needed, test each model, and stop if the user declines to continue."""

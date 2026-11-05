@@ -153,12 +153,17 @@ class ExperimentCharacterizationTest(unittest.TestCase):
             if line.startswith("Traceback (most recent call last):"):
                 in_traceback = True
                 kept.append(line)
-            elif in_traceback and (line.startswith(" ") or not line.strip()):
+            elif in_traceback and ExperimentCharacterizationTest.is_frame_line(line):
                 continue
             else:
                 in_traceback = False
                 kept.append(line)
         return kept
+
+    @staticmethod
+    def is_frame_line(line):
+        """Traceback frame/code lines are indented (or blank)."""
+        return line.startswith(" ") or not line.strip()
 
     def assert_snapshot(self, name, outputs):
         state = self.observed_state(outputs)
@@ -176,15 +181,20 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         self.assertEqual(expected["files"], state["files"], f"file contents differ from {snapshot.name}")
         self.assertEqual(expected["last_run"], state["last_run"], f"saved run config differs from {snapshot.name}")
 
-    @staticmethod
-    def args(models=(OLLAMA_MODEL, CLOUD_MODEL), formats=("json", "txt"), prompts=("p1.prompt", "p2.prompt"),
-             experiments=("e1",), temps=("01", "08"), iterations=2, hardness="soft", extra=("--yes",)):
+    DEFAULT_ARGS = dict(models=(OLLAMA_MODEL, CLOUD_MODEL), formats=("json", "txt"),
+                        prompts=("p1.prompt", "p2.prompt"), experiments=("e1",), temps=("01", "08"),
+                        iterations=2, hardness="soft", extra=("--yes",))
+
+    @classmethod
+    def args(cls, **overrides):
+        """experiment.py arguments: DEFAULT_ARGS with any keyword overridden."""
+        a = {**cls.DEFAULT_ARGS, **overrides}
         out = []
-        for flag, values in (("-m", models), ("-f", formats), ("-p", prompts), ("-e", experiments), ("-t", temps)):
-            for v in values:
+        for flag, key in (("-m", "models"), ("-f", "formats"), ("-p", "prompts"), ("-e", "experiments"), ("-t", "temps")):
+            for v in a[key]:
                 out += [flag, v]
-        out += ["-i", str(iterations), "--format-hardness", hardness]
-        return out + list(extra)
+        out += ["-i", str(a["iterations"]), "--format-hardness", a["hardness"]]
+        return out + list(a["extra"])
 
     # ----- scenarios -----
 
@@ -254,6 +264,20 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         reuse = "\n".join(["0", "0", "", "0", "0", "", "0"]) + "\n"
         second = self.run_cli([], user_input=reuse)
         self.assert_snapshot("interactive_prompts_then_previous_config", [first, second])
+
+
+    def test_interactive_edge_cases(self):
+        """No previous config: '0' is rejected; Enter with nothing selected; 'all' formats."""
+        typed = "\n".join([
+            "0", CLOUD_MODEL, "",             # models: '0' with no previous run is rejected
+            "", "0", "all",                   # formats: empty rejected, '0' rejected, then all
+            "",                               # hardness: default (soft)
+            "0", "p1.prompt", "",             # prompt files
+            "e1", "",                         # experiments
+            "1",                              # iterations
+            "",                               # temperatures: none (model default)
+        ]) + "\n"
+        self.assert_snapshot("interactive_edge_cases", [self.run_cli([], user_input=typed)])
 
 
 if __name__ == "__main__":

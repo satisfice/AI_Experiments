@@ -268,3 +268,9 @@ USER: If ollama is not running locally, the experiment runner should start it.
 CLAUDE: Ollama installed but not running. User chose: in experiment.py (CLI and web), via headless "ollama serve", left running afterwards. Added ollama_service.py (detect via /api/version, find ollama on PATH or %LOCALAPPDATA%\Programs\Ollama, start detached with output to ollama_serve.log, wait up to 30s). experiment.py calls it before the access check when any selected model uses Ollama; --no-start-ollama opts out. Tested: real start (ready in 8.6s, survived parent exit), already-running detection, provider detection, opt-out. Code Health: ollama_service.py 10.0, experiment.py 3.39 -> 3.47. README updated.
 
 ---
+
+USER: Let's fix experiment.py's code health.
+
+CLAUDE: Baseline 3.47 (Brain Methods main 283 lines/12 args and process_format 134 lines/17 args). Found 5 pre-existing bugs: (1) per-experiment log only describes the last temperature/prompt combination, (2) --batch-file outputs collide on filename so prompts 2..N are skipped, (3) up-front resume check ignores temperature, (4) display_last_run_offer is dead code, (5) temperature is never sent to any model - it only appears in filenames. User approved 5-step plan, bugs fixed after refactor, track new files. Steps: (1) 13 snapshot characterization tests with fake model (incl. --debug log order and interactive edge cases, recorded from original code); (2) OutputKey/FormatJob/RunContext/RunSettings parameter objects; (3) process_format split; (4) main split; (5) module split into experiment_prompts.py and experiment_files.py, shared input loop. Result: experiment.py 10.0, experiment_files.py 10.0, experiment_prompts.py 10.0, tests 10.0; behaviour identical except logger name "__main__" -> "experiment" in experiment_run.log.
+
+---

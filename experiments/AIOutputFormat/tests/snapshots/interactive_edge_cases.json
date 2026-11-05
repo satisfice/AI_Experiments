@@ -1,0 +1,98 @@
+{
+  "console": [
+    [
+      "exit=0",
+      "Available models: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, llama318b, opus, qwen38b, sonnet35",
+      "Enter model #1 (or press Enter to finish, or '0' for previous):  []: 0",
+      "[experiment] [<TIME>] ERROR: No previous configuration available",
+      "Enter model #1 (or press Enter to finish, or '0' for previous):  []: haiku",
+      "Enter model #2 (or press Enter to finish, or '0' for previous):  []: ",
+      "",
+      "======================================================================",
+      "SANITY CHECK: Testing selected model access times",
+      "======================================================================",
+      "",
+      "All selected models are available.",
+      "",
+      "",
+      "Available formats: txt, txt1, md, json, yml, csv, html",
+      "Enter format #1 (or press Enter to finish, or '0' for previous, or type 'all' for all formats):  []: ",
+      "[experiment] [<TIME>] ERROR: At least one format is required",
+      "Enter format #1 (or press Enter to finish, or '0' for previous, or type 'all' for all formats):  []: 0",
+      "[experiment] [<TIME>] ERROR: No previous configuration available",
+      "Enter format #1 (or press Enter to finish, or '0' for previous, or type 'all' for all formats):  []: all",
+      "Enter format hardness (soft, hard) [soft]: ",
+      "Enter prompt file path #1 (or press Enter to finish, or '0' for previous):  []: 0",
+      "[experiment] [<TIME>] ERROR: No previous configuration available",
+      "Enter prompt file path #1 (or press Enter to finish, or '0' for previous):  []: p1.prompt",
+      "Enter prompt file path #2 (or press Enter to finish, or '0' for previous):  []: ",
+      "Enter experiment name #1 (or press Enter to finish, or '0' for previous):  []: e1",
+      "Enter experiment name #2 (or press Enter to finish, or '0' for previous):  []: ",
+      "Enter number of iterations (1-99) [1]: 1",
+      "Enter temperature values (2-digit format like 08 for 0.8, or leave blank for default)",
+      "Enter temperature #1 (or press Enter to finish, or '0' for previous):  []: ",
+      "Note: claude-haiku-4-5-20251001 does not support temperature. Running once with default settings.",
+      "Processing prompt file 1/1, iteration 1/1, format txt...",
+      "Saved: results/20260101000001-e1-p1-fs-claudehaiku4520251001-txx-01.txt",
+      "Processing prompt file 1/1, iteration 1/1, format txt1...",
+      "Saved: results/20260101000002-e1-p1-fs-claudehaiku4520251001-txx-01.txt1",
+      "Processing prompt file 1/1, iteration 1/1, format md...",
+      "Saved: results/20260101000003-e1-p1-fs-claudehaiku4520251001-txx-01.md",
+      "Processing prompt file 1/1, iteration 1/1, format json...",
+      "Saved: results/20260101000004-e1-p1-fs-claudehaiku4520251001-txx-01.json",
+      "Processing prompt file 1/1, iteration 1/1, format yml...",
+      "Saved: results/20260101000005-e1-p1-fs-claudehaiku4520251001-txx-01.yml",
+      "Processing prompt file 1/1, iteration 1/1, format csv...",
+      "Saved: results/20260101000006-e1-p1-fs-claudehaiku4520251001-txx-01.csv",
+      "Processing prompt file 1/1, iteration 1/1, format html...",
+      "Saved: results/20260101000007-e1-p1-fs-claudehaiku4520251001-txx-01.html",
+      "Experiment log saved: results/20260101000001-e1.log",
+      "",
+      "================================================================================",
+      "EXPERIMENT BATCH COMPLETED SUCCESSFULLY",
+      "================================================================================"
+    ]
+  ],
+  "files": {
+    "results/20260101000001-e1-p1-fs-claudehaiku4520251001-txx-01.txt": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=60",
+    "results/20260101000001-e1.log": "Experiment Log\n==============\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: claude-haiku-4-5-20251001\nPrompt: p1.prompt\nFormat(s): txt, txt1, md, json, yml, csv, html\nTemperature: default\nIterations: 1\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000004-e1-p1-fs-claudehaiku4520251001-txx-01.json\n\nTotal Files Generated: 7\nFiles with Non-ASCII Characters: 1\n",
+    "results/20260101000002-e1-p1-fs-claudehaiku4520251001-txx-01.txt1": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=99",
+    "results/20260101000003-e1-p1-fs-claudehaiku4520251001-txx-01.md": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=58",
+    "results/20260101000004-e1-p1-fs-claudehaiku4520251001-txx-01.json": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=54\ncafé",
+    "results/20260101000005-e1-p1-fs-claudehaiku4520251001-txx-01.yml": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=54",
+    "results/20260101000006-e1-p1-fs-claudehaiku4520251001-txx-01.csv": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=53",
+    "results/20260101000007-e1-p1-fs-claudehaiku4520251001-txx-01.html": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=47",
+    "results/meta/20260101000001-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
+    "results/meta/20260101000002-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
+    "results/meta/20260101000003-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
+    "results/meta/20260101000004-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
+    "results/meta/20260101000005-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
+    "results/meta/20260101000006-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
+    "results/meta/20260101000007-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}"
+  },
+  "last_run": {
+    "model": [
+      "haiku"
+    ],
+    "format_type": [
+      "txt",
+      "txt1",
+      "md",
+      "json",
+      "yml",
+      "csv",
+      "html"
+    ],
+    "prompts": [
+      "p1.prompt"
+    ],
+    "experiments": [
+      "e1"
+    ],
+    "iterations": 1,
+    "temperatures": [],
+    "batch_file": null,
+    "debug": false,
+    "format_hardness": "soft"
+  }
+}

@@ -362,9 +362,27 @@ Example:
    python generate_report.py
    ```
 
+## Tests
+
+`tests/test_experiment.py` holds end-to-end characterization tests for `experiment.py`. Each scenario runs the real CLI in a temporary folder with a fake model (no network or API cost) and compares the console output, every file written under `results/`, and the saved run config against a recorded snapshot in `tests/snapshots/`.
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+After an **intended** behaviour change, re-record the snapshots and review the diff before committing:
+
+```bash
+UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
+```
+
+(PowerShell: `$env:UPDATE_SNAPSHOTS=1; python -m unittest discover -s tests`, then `Remove-Item Env:UPDATE_SNAPSHOTS`.)
+
 ## Architecture
 
-- `experiment.py`: CLI entry point for batch LLM generation using Click
+- `experiment.py`: CLI entry point for batch LLM generation using Click; runs the model → experiment → temperature → prompt file → format → iteration loops
+- `experiment_prompts.py`: Interactive input for `experiment.py` (prompts for missing parameters with the previous run's values as Option 0, yes/no confirmations, model access report)
+- `experiment_files.py`: Output filename construction, resume scanning of `results/`, and saving/loading `.experiment_last_run.json`
 - `experiment_server.py` + `experiment_frontend.html`: Flask web front-end that builds and runs `experiment.py` commands and streams their output
 - `summarize.py`: Parser for output files, consolidates results into JSON with quality analysis
 - `process_single_file.py`: Orchestrates single-file parsing (format detection, per-format parser dispatch via `PARSERS`, item cleanup/quality pipeline, filename metadata extraction)
