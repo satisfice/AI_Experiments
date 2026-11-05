@@ -2,13 +2,15 @@
 # Each provider makes direct HTTP calls or uses official SDKs
 # Complete transparency - no hidden state or caching
 
+import importlib
 import os
 import logging
 import sys
 import json
 import urllib.request
 import urllib.error
-from typing import Optional
+from dataclasses import dataclass
+from typing import Callable, Optional
 from dotenv import load_dotenv
 from config import get_model_timeout
 from utils import format_error, print_error
@@ -82,7 +84,61 @@ def reinitialize_ollama_model(model_name: str, base_url: str = "http://localhost
         return False
 
 
-def invoke_ollama(model_name: str, prompt: str, timeout: int = 600, base_url: str = "http://localhost:11434") -> str:
+OLLAMA_BASE_URL = "http://localhost:11434"
+
+
+@dataclass(frozen=True)
+class CallOptions:
+    """Per-call settings for generate(). None means 'use the default'."""
+    timeout: Optional[int] = None        # seconds; None = models.json value (Ollama only)
+    temperature: Optional[float] = None  # sampling temperature; None = the model's default
+
+
+# ---------------------------------------------------------------------------
+# Ollama (local HTTP API)
+# ---------------------------------------------------------------------------
+
+def _ollama_payload(model_name: str, prompt: str, temperature: Optional[float]) -> dict:
+    """Request body for /api/generate; temperature goes in options when given."""
+    payload = {"model": model_name, "prompt": prompt, "stream": False}
+    if temperature is not None:  # 0.0 is a real value, so test against None
+        payload["options"] = {"temperature": temperature}
+    return payload
+
+
+def _post_ollama(payload: dict, timeout: int) -> dict:
+    """POST a JSON payload to Ollama's /api/generate and return the decoded JSON reply."""
+    req = urllib.request.Request(
+        f"{OLLAMA_BASE_URL}/api/generate",
+        data=json.dumps(payload).encode('utf-8'),
+        headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        return json.loads(response.read().decode('utf-8'))
+
+
+def _ollama_result(result: dict) -> tuple:
+    """(text, complete, incomplete_reason) from an Ollama reply."""
+    if "response" not in result:
+        raise ValueError(f"Unexpected Ollama response: {result}")
+    logger.debug(f"Ollama response length: {len(result['response'])}")
+    done_reason = result.get("done_reason", "stop")
+    complete = done_reason == "stop"
+    return result["response"], complete, done_reason if not complete else None
+
+
+def _raise_for_url_error(error: urllib.error.URLError, model_name: str, timeout: int):
+    """Turn a urllib error into TimeoutError (socket timeout) or ConnectionError."""
+    # urllib wraps socket.timeout in URLError; surface it as TimeoutError
+    if isinstance(error.reason, TimeoutError):
+        logger.error(f"Ollama request timed out after {timeout}s for {model_name}")
+        raise TimeoutError(f"Ollama request timed out after {timeout}s") from error
+    logger.error(f"Cannot connect to Ollama at {OLLAMA_BASE_URL}")
+    print_error("providers", f"Cannot connect to Ollama at {OLLAMA_BASE_URL}\nIs Ollama running? Try: ollama serve")
+    raise ConnectionError(f"Cannot reach Ollama at {OLLAMA_BASE_URL}: {error}")
+
+
+def invoke_ollama(model_name: str, prompt: str, timeout: int = 600, temperature: Optional[float] = None) -> tuple:
     """
     Invoke Ollama model via HTTP API.
 
@@ -90,224 +146,197 @@ def invoke_ollama(model_name: str, prompt: str, timeout: int = 600, base_url: st
         model_name: Model name (e.g., "llama3.1:8b")
         prompt: Prompt text to send
         timeout: Request timeout in seconds (default 600)
-        base_url: Ollama server base URL
+        temperature: Sampling temperature; None uses the model's default
 
     Returns:
-        Model response text
+        (response text, complete, incomplete_reason)
 
     Raises:
         TimeoutError: If the request times out
         ConnectionError: If cannot connect to Ollama
         ValueError: If Ollama returns an error
     """
-    url = f"{base_url}/api/generate"
-    payload = {
-        "model": model_name,
-        "prompt": prompt,
-        "stream": False
-    }
-
     try:
-        logger.debug(f"Ollama HTTP POST to {url} (timeout={timeout}s)")
-        logger.debug(f"Model: {model_name}, Prompt length: {len(prompt)}")
-
-        data = json.dumps(payload).encode('utf-8')
-        req = urllib.request.Request(
-            url,
-            data=data,
-            headers={"Content-Type": "application/json"}
-        )
-
-        with urllib.request.urlopen(req, timeout=timeout) as response:
-            result = json.loads(response.read().decode('utf-8'))
-
-            if "response" in result:
-                logger.debug(f"Ollama response length: {len(result['response'])}")
-                done_reason = result.get("done_reason", "stop")
-                complete = done_reason == "stop"
-                return result["response"], complete, done_reason if not complete else None
-            else:
-                raise ValueError(f"Unexpected Ollama response: {result}")
-
+        logger.debug(f"Ollama HTTP POST to {OLLAMA_BASE_URL}/api/generate (timeout={timeout}s)")
+        logger.debug(f"Model: {model_name}, Prompt length: {len(prompt)}, Temperature: {temperature}")
+        return _ollama_result(_post_ollama(_ollama_payload(model_name, prompt, temperature), timeout))
     except urllib.error.URLError as e:
-        # urllib wraps socket.timeout in URLError; surface it as TimeoutError
-        if isinstance(e.reason, TimeoutError):
-            logger.error(f"Ollama request timed out after {timeout}s for {model_name}")
-            raise TimeoutError(f"Ollama request timed out after {timeout}s") from e
-        logger.error(f"Cannot connect to Ollama at {base_url}")
-        msg = f"Cannot connect to Ollama at {base_url}\nIs Ollama running? Try: ollama serve"
-        print_error("providers", msg)
-        raise ConnectionError(f"Cannot reach Ollama at {base_url}: {e}")
-
+        _raise_for_url_error(e, model_name, timeout)
     except json.JSONDecodeError as e:
-        logger.error(f"Invalid JSON response from Ollama")
+        logger.error("Invalid JSON response from Ollama")
         raise ValueError(f"Ollama returned invalid JSON: {e}")
-
     except Exception as e:
         logger.error(f"Error invoking Ollama: {type(e).__name__}: {e}")
         print_error("providers", f"{type(e).__name__}: {e}")
         raise
 
 
-def invoke_openai(model_name: str, prompt: str) -> str:
-    """
-    Invoke OpenAI model via OpenAI SDK.
+# ---------------------------------------------------------------------------
+# Cloud SDKs (OpenAI, Anthropic)
+# ---------------------------------------------------------------------------
 
-    Args:
-        model_name: Model name (e.g., "gpt-4")
-        prompt: Prompt text to send
+def temperature_kwargs(temperature: Optional[float]) -> dict:
+    """SDK keyword arguments for a temperature: {} when None so the model default applies."""
+    return {} if temperature is None else {"temperature": temperature}
 
-    Returns:
-        Model response text
 
-    Raises:
-        ValueError: If API key not set or model fails
-    """
+def _sdk_client(package: str, class_name: str, label: str, env_var: str):
+    """Import an SDK, check its API key environment variable, and return a client."""
     try:
-        from openai import OpenAI
+        client_class = getattr(importlib.import_module(package), class_name)
     except ImportError:
-        logger.error("openai package not installed. Install with: pip install openai")
-        raise ImportError("openai package required for OpenAI models")
-
-    api_key = os.getenv('OPENAI_API_KEY')
+        logger.error(f"{package} package not installed. Install with: pip install {package}")
+        raise ImportError(f"{package} package required for {label} models")
+    api_key = os.getenv(env_var)
     if not api_key:
-        logger.error("OPENAI_API_KEY environment variable not set")
-        raise ValueError("OPENAI_API_KEY environment variable not set")
+        logger.error(f"{env_var} environment variable not set")
+        raise ValueError(f"{env_var} environment variable not set")
+    return client_class(api_key=api_key)
 
+
+def _call_sdk(label: str, model_name: str, prompt: str, request: Callable[[], tuple]) -> tuple:
+    """Run one SDK request with shared debug logging and error reporting."""
     try:
-        logger.debug(f"OpenAI API call for {model_name}")
+        logger.debug(f"{label} API call for {model_name}")
         logger.debug(f"Prompt length: {len(prompt)}")
-
-        client = OpenAI(api_key=api_key)
-
-        response = client.chat.completions.create(
-            model=model_name,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=None,  # Use model default
-            timeout=600
-        )
-
-        content = response.choices[0].message.content
-        finish_reason = response.choices[0].finish_reason
-        logger.debug(f"OpenAI response length: {len(content)}")
-        complete = finish_reason == "stop"
-        return content, complete, finish_reason if not complete else None
-
+        return request()
     except Exception as e:
-        logger.error(f"Error invoking OpenAI: {type(e).__name__}: {e}")
+        logger.error(f"Error invoking {label}: {type(e).__name__}: {e}")
         print_error("providers", f"{type(e).__name__}: {e}")
         raise
 
 
-def invoke_anthropic(model_name: str, prompt: str) -> str:
+def _completion(label: str, content: str, reason: str, complete_reason: str) -> tuple:
+    """(text, complete, incomplete_reason) from an SDK reply."""
+    logger.debug(f"{label} response length: {len(content)}")
+    complete = reason == complete_reason
+    return content, complete, reason if not complete else None
+
+
+def _openai_send(client, model_name: str, prompt: str, extra: dict) -> tuple:
+    response = client.chat.completions.create(
+        model=model_name,
+        messages=[{"role": "user", "content": prompt}],
+        timeout=600,
+        **extra
+    )
+    choice = response.choices[0]
+    return _completion("OpenAI", choice.message.content, choice.finish_reason, "stop")
+
+
+def _anthropic_send(client, model_name: str, prompt: str, extra: dict) -> tuple:
+    response = client.messages.create(
+        model=model_name,
+        max_tokens=4096,
+        messages=[{"role": "user", "content": prompt}],
+        **extra
+    )
+    return _completion("Anthropic", response.content[0].text, response.stop_reason, "end_turn")
+
+
+@dataclass(frozen=True)
+class SdkSpec:
+    """How to reach one cloud provider through its official SDK."""
+    label: str          # name used in messages, e.g. "OpenAI"
+    package: str        # pip/import name
+    class_name: str     # client class in that package
+    env_var: str        # environment variable holding the API key
+    send: Callable      # send(client, model_name, prompt, extra_kwargs) -> (text, complete, reason)
+
+
+OPENAI = SdkSpec("OpenAI", "openai", "OpenAI", "OPENAI_API_KEY", _openai_send)
+ANTHROPIC = SdkSpec("Anthropic", "anthropic", "Anthropic", "ANTHROPIC_API_KEY", _anthropic_send)
+
+
+def _invoke_sdk(spec: SdkSpec, model_name: str, prompt: str, temperature: Optional[float]) -> tuple:
+    """Create the SDK client and send one prompt (temperature omitted when None)."""
+    client = _sdk_client(spec.package, spec.class_name, spec.label, spec.env_var)
+    return _call_sdk(spec.label, model_name, prompt,
+                     lambda: spec.send(client, model_name, prompt, temperature_kwargs(temperature)))
+
+
+def invoke_openai(model_name: str, prompt: str, temperature: Optional[float] = None) -> tuple:
+    """Invoke an OpenAI model (e.g. "gpt-4") via the OpenAI SDK.
+
+    Returns (response text, complete, incomplete_reason). Raises ValueError if
+    OPENAI_API_KEY is not set or the model fails. temperature None = model default.
     """
-    Invoke Anthropic model via Anthropic SDK.
+    return _invoke_sdk(OPENAI, model_name, prompt, temperature)
 
-    Args:
-        model_name: Model name (e.g., "claude-opus-20250219")
-        prompt: Prompt text to send
 
-    Returns:
-        Model response text
+def invoke_anthropic(model_name: str, prompt: str, temperature: Optional[float] = None) -> tuple:
+    """Invoke an Anthropic model (e.g. "claude-haiku-4-5") via the Anthropic SDK.
 
-    Raises:
-        ValueError: If API key not set or model fails
+    Returns (response text, complete, incomplete_reason). Raises ValueError if
+    ANTHROPIC_API_KEY is not set or the model fails. temperature None = model default.
     """
-    try:
-        from anthropic import Anthropic
-    except ImportError:
-        logger.error("anthropic package not installed. Install with: pip install anthropic")
-        raise ImportError("anthropic package required for Anthropic models")
-
-    api_key = os.getenv('ANTHROPIC_API_KEY')
-    if not api_key:
-        logger.error("ANTHROPIC_API_KEY environment variable not set")
-        raise ValueError("ANTHROPIC_API_KEY environment variable not set")
-
-    try:
-        logger.debug(f"Anthropic API call for {model_name}")
-        logger.debug(f"Prompt length: {len(prompt)}")
-
-        client = Anthropic(api_key=api_key)
-
-        response = client.messages.create(
-            model=model_name,
-            max_tokens=4096,
-            messages=[{"role": "user", "content": prompt}]
-        )
-
-        content = response.content[0].text
-        stop_reason = response.stop_reason
-        logger.debug(f"Anthropic response length: {len(content)}")
-        complete = stop_reason == "end_turn"
-        return content, complete, stop_reason if not complete else None
-
-    except Exception as e:
-        logger.error(f"Error invoking Anthropic: {type(e).__name__}: {e}")
-        print_error("providers", f"{type(e).__name__}: {e}")
-        raise
+    return _invoke_sdk(ANTHROPIC, model_name, prompt, temperature)
 
 
-def generate(model_name: str, prompt: str, provider=None, timeout: int = None) -> str:
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+def _invoke(provider, model_name: str, prompt: str, options: CallOptions) -> tuple:
+    """Call a provider; only Ollama takes the timeout (the SDKs handle their own)."""
+    if provider is invoke_ollama:
+        return invoke_ollama(model_name, prompt, timeout=options.timeout, temperature=options.temperature)
+    return provider(model_name, prompt, temperature=options.temperature)
+
+
+def _report_generation_failure(model_name: str, error: Exception) -> None:
+    """Log/print a failed generation. Timeouts are left to the caller's retry logic."""
+    if isinstance(error, TimeoutError):
+        return
+    if isinstance(error, ConnectionError):
+        logger.error(f"Connection error with {model_name}: {error}")
+        print_error("providers", "Cannot connect to model service")
+        return
+    logger.error(f"Error invoking {model_name}: {type(error).__name__}: {error}")
+    print_error("providers", f"{type(error).__name__}: {error}")
+
+
+def generate(model_name: str, prompt: str, provider=None, options: Optional[CallOptions] = None) -> tuple:
     """
-    Invoke LLM with prompt and return raw response text.
+    Invoke LLM with prompt and return (response text, complete, incomplete_reason).
 
     For Ollama models the per-model timeout from models.json is used (default 600s)
-    unless overridden by the timeout argument.  OpenAI and Anthropic providers use
-    their own internal timeout handling.
+    unless overridden by options.timeout. OpenAI and Anthropic providers use their
+    own internal timeout handling. options.temperature is sent to every provider
+    (None = the model's default).
 
     Args:
         model_name: Name of the model to invoke
         prompt: Prompt text to send to the model
         provider: Optional pre-computed provider function
-        timeout: Override the configured timeout in seconds (None = use models.json value)
-
-    Returns:
-        Model response text
+        options: CallOptions(timeout, temperature); None = all defaults
 
     Raises:
         TimeoutError: If an Ollama request times out
         ConnectionError: If cannot reach model service
         ValueError: If model fails or API key missing
     """
-    timeout = timeout if timeout is not None else get_model_timeout(model_name)
+    options = options or CallOptions()
+    timeout = options.timeout if options.timeout is not None else get_model_timeout(model_name)
     logger.debug(f"Generating response for model: {model_name}")
     logger.debug(f"Prompt length: {len(prompt)} characters")
     logger.info(f"Timeout: {timeout} seconds")
+    logger.info(f"Temperature: {options.temperature if options.temperature is not None else 'model default'}")
+
+    if provider is None:
+        provider = get_provider(model_name)
+    else:
+        logger.debug("Using provided provider function")
 
     try:
-        # Get provider function based on model name
-        if provider is None:
-            provider = get_provider(model_name)
-        else:
-            logger.debug("Using provided provider function")
-
         logger.info(f"Invoking model {model_name}...")
-
-        # Pass the configured timeout to Ollama; other providers handle it internally
-        if provider is invoke_ollama:
-            response = invoke_ollama(model_name, prompt, timeout=timeout)
-        else:
-            response = provider(model_name, prompt)
-
+        response = _invoke(provider, model_name, prompt, CallOptions(timeout, options.temperature))
         logger.info(f"Model response received ({len(response[0])} characters)")
         return response
-
     except KeyboardInterrupt:
         logger.warning("Generation interrupted by user")
         print_error("providers", "Generation cancelled by user")
         raise
-
-    except TimeoutError:
-        # Let the caller handle timeout reporting and retry logic
-        raise
-
-    except ConnectionError as e:
-        logger.error(f"Connection error with {model_name}: {e}")
-        print_error("providers", "Cannot connect to model service")
-        raise
-
     except Exception as e:
-        logger.error(f"Error invoking {model_name}: {type(e).__name__}: {e}")
-        print_error("providers", f"{type(e).__name__}: {e}")
+        _report_generation_failure(model_name, e)
         raise

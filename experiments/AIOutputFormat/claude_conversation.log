@@ -274,3 +274,15 @@ USER: Let's fix experiment.py's code health.
 CLAUDE: Baseline 3.47 (Brain Methods main 283 lines/12 args and process_format 134 lines/17 args). Found 5 pre-existing bugs: (1) per-experiment log only describes the last temperature/prompt combination, (2) --batch-file outputs collide on filename so prompts 2..N are skipped, (3) up-front resume check ignores temperature, (4) display_last_run_offer is dead code, (5) temperature is never sent to any model - it only appears in filenames. User approved 5-step plan, bugs fixed after refactor, track new files. Steps: (1) 13 snapshot characterization tests with fake model (incl. --debug log order and interactive edge cases, recorded from original code); (2) OutputKey/FormatJob/RunContext/RunSettings parameter objects; (3) process_format split; (4) main split; (5) module split into experiment_prompts.py and experiment_files.py, shared input loop. Result: experiment.py 10.0, experiment_files.py 10.0, experiment_prompts.py 10.0, tests 10.0; behaviour identical except logger name "__main__" -> "experiment" in experiment_run.log.
 
 ---
+
+USER: About 5... has that always been the case?!
+
+CLAUDE: Yes. git history of providers.py (d623b58, aa21367, db0c694) never sent temperature; every AIOutputFormat match is filename parsing. Oldest result file (20260220210738) predates the first commit by 6 minutes. 7,804 tNN files in results/ and 6,684 in results_bak/ were all generated at model default temperature. The separate experiments/larc project does send temperature correctly.
+
+---
+
+USER: Fix bug 5 so temperature is actually sent
+
+CLAUDE: generate() now takes CallOptions(timeout, temperature); Ollama gets options.temperature, OpenAI/Anthropic get temperature= (omitted when None; 0.0 handled via is-not-None). experiment.py passes the parsed value for providers with supports_temperature. Test fake now records the received temperature; snapshot diff verified that all 150 output files received the value in their filename (txx -> None) and nothing else changed. Real check: llama3.1:8b gave identical answers at 0.0 and varied at 1.5. providers.py restructured (table-driven SDK specs) to remove a Code Health regression: 9.31 -> 10.0. Found: repo .venv lacks openai and anthropic packages.
+
+---

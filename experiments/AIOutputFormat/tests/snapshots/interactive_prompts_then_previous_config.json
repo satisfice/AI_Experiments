@@ -95,7 +95,7 @@
     ]
   ],
   "files": {
-    "results/20260101000001-e1-p1-fh-llama318b-t07-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=314\ncafé",
+    "results/20260101000001-e1-p1-fh-llama318b-t07-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=314\ntemperature=0.7\ncafé",
     "results/20260101000001-e1.log": "Experiment Log\n==============\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: llama3.1:8b\nPrompt: p1.prompt\nFormat(s): json\nTemperature: 07\nIterations: 1\n\nNo files required UTF-8 encoding (all outputs contained only ASCII characters).\n\nTotal Files Generated: 0\nFiles with Non-ASCII Characters: 0\n",
     "results/meta/20260101000001-e1-p1-fh-llama318b-t07-01.meta.json": "{\"responseComplete\": true}"
   },

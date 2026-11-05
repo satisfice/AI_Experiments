@@ -55,9 +55,10 @@ VOLATILE_PATTERNS = [
 ]
 
 
-def fake_output(model_name: str, prompt: str) -> str:
-    """Deterministic model response; non-ASCII for JSON prompts to exercise that path."""
-    lines = ["cat", "dog", f"model={model_name}", f"prompt_chars={len(prompt)}"]
+def fake_output(model_name: str, prompt: str, temperature=None) -> str:
+    """Deterministic model response recording the temperature actually received;
+    non-ASCII for JSON prompts to exercise that path."""
+    lines = ["cat", "dog", f"model={model_name}", f"prompt_chars={len(prompt)}", f"temperature={temperature!r}"]
     if "JSON" in prompt:
         lines.append("caf\u00e9")
     return "\n".join(lines)
@@ -71,13 +72,14 @@ class FakeModels:
         self.error_on_calls = set(error_on_calls)  # 1-based call numbers that raise ValueError
         self.calls = 0
 
-    def generate(self, model_name, prompt, provider=None):
+    def generate(self, model_name, prompt, provider=None, options=None):
+        temperature = options.temperature if options else None
         self.calls += 1
         if any(model_name.startswith(experiment.resolve_model_name(m)) for m in self.timeout_models):
             raise TimeoutError("fake timeout")
         if self.calls in self.error_on_calls:
             raise ValueError(f"fake error on call {self.calls}")
-        return fake_output(model_name, prompt), True, None
+        return fake_output(model_name, prompt, temperature), True, None
 
 
 class ExperimentCharacterizationTest(unittest.TestCase):

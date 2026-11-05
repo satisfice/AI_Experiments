@@ -21,7 +21,7 @@ import click
 from config import (VALID_FORMATS, get_available_models, get_format_instruction, get_model_timeout,
                     model_supports_temperature, parse_temperature, resolve_model_name)
 from ollama_service import ensure_ollama_running
-from providers import generate, get_provider, invoke_ollama, reinitialize_ollama_model
+from providers import CallOptions, generate, get_provider, invoke_ollama, reinitialize_ollama_model
 from utils import format_error
 from experiment_files import (OutputKey, RunSettings, find_completed_iterations, generate_filename,
                               get_first_iteration_timestamp, hardness_code_for, load_run_config,
@@ -42,6 +42,7 @@ class FormatJob:
     key: OutputKey
     master_prompt: str
     temp_tag: str                # filename temperature component, e.g. 't08' or 'txx'
+    temperature: Optional[float] = None      # value sent to the model; None = model default
     provider: Any = None         # provider callable from providers.get_provider
     prompt_file_idx: Optional[int] = None    # position of this prompt file on the command line
     total_prompt_files: Optional[int] = None
@@ -82,7 +83,7 @@ def check_model_access_times(models_to_check: List[str]) -> Dict[str, Optional[f
             provider = get_provider(actual_model)
 
             # Quick test invoke to ensure it's responsive (with 10 second timeout)
-            response, _, _ = generate(actual_model, "test", provider=provider, timeout=10)
+            response, _, _ = generate(actual_model, "test", provider=provider, options=CallOptions(timeout=10))
             elapsed = time.time() - start
 
             access_times[model] = elapsed
@@ -245,7 +246,8 @@ def generate_with_retries(job: FormatJob, prompt: str, ref: IterationRef) -> Gen
     for attempt in range(1, MAX_GENERATION_RETRIES + 2):
         try:
             logger.debug(f"Calling generate() for {model} (attempt {attempt}/{MAX_GENERATION_RETRIES + 1})")
-            result.output, result.response_complete, result.incomplete_reason = generate(model, prompt, provider=job.provider)
+            result.output, result.response_complete, result.incomplete_reason = generate(
+                model, prompt, provider=job.provider, options=CallOptions(temperature=job.temperature))
             result.failed = result.timed_out = False
             return result
         except KeyboardInterrupt:
@@ -584,8 +586,9 @@ class Slot:
     exp_idx: int
     exp: str
     temp_idx: int
-    temperature: Optional[str]
-    temp_component: Optional[str]
+    temperature: Optional[str]       # as typed, e.g. '08' (or None / 'default')
+    temp_component: Optional[str]    # filename component, e.g. '08'
+    temp_float: Optional[float]      # value sent to the model, e.g. 0.8
 
 
 def run_prompt_file(slot: Slot, prompt_file_idx: int, prompt_file: str, batch: Batch) -> ComboResult:
@@ -604,6 +607,7 @@ def run_prompt_file(slot: Slot, prompt_file_idx: int, prompt_file: str, batch: B
             key=OutputKey(mr.actual_model, slot.exp, Path(prompt_file).stem, fmt, hardness_code_for(s.format_hardness)),
             master_prompt=master_prompt,
             temp_tag=temperature_tag(mr.supports_temp, slot.temp_component),
+            temperature=slot.temp_float if mr.supports_temp else None,
             provider=mr.provider,
             prompt_file_idx=prompt_file_idx,
             total_prompt_files=len(s.prompts),
@@ -623,9 +627,9 @@ def run_temperature(mr: ModelRun, exp_ref: Tuple[int, str], temp_idx: int, batch
     """Run every prompt file at one temperature. Returns the LAST prompt file's result
     (which is what the experiment log records), or the timed-out one."""
     temperature = mr.temperatures[temp_idx - 1]
-    _, temp_component = parse_temperature_or_exit(temperature)
+    temp_float, temp_component = parse_temperature_or_exit(temperature)
     logger.info(f"Model supports temperature: {mr.supports_temp}")
-    slot = Slot(mr, exp_ref[0], exp_ref[1], temp_idx, temperature, temp_component)
+    slot = Slot(mr, exp_ref[0], exp_ref[1], temp_idx, temperature, temp_component, temp_float)
     combo = None
     for prompt_file_idx, prompt_file in enumerate(batch.settings.prompts, 1):
         combo = run_prompt_file(slot, prompt_file_idx, prompt_file, batch)
