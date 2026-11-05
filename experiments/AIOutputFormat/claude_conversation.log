@@ -310,3 +310,9 @@ USER: What does --batch-file refer to? ... Yes, get rid of it.
 CLAUDE: Explained: an input file of one prompt per line that replaced the -p prompt text; it could never save more than one line per iteration (filename collision) and showed no sign of use. Removed the -b option, RunSettings/RunContext batch_file, the batch branch of prompt building, the per-prompt loop in process_format and IterationRef; the saved run config no longer has batch_file; timeout/error messages now name the prompt file ("prompt file 1/2") instead of the always-1 batch index. Snapshots re-recorded: no generated file changed; only the batch_file key and those messages. Code Health 10.0 on all three modules.
 
 ---
+
+USER: Remove the Anthropic temperature path (before the scan).
+
+CLAUDE: _anthropic_send no longer forwards sampling parameters, with a comment citing API version 2026-10-21 and the migration guide; invoke_anthropic raises a ValueError naming the model and the models.json fix if given a temperature, rather than silently dropping it (the bug-5 failure mode). Verified with a fake client (only model/max_tokens/messages sent; 0.8 and 0.0 refused) and against the real anthropic 2.6.0 signature; 14 tests pass; pre_commit_code_health_safeguard passed.
+
+---

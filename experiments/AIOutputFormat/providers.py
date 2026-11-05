@@ -224,12 +224,16 @@ def _openai_send(client, model_name: str, prompt: str, extra: dict) -> tuple:
     return _completion("OpenAI", choice.message.content, choice.finish_reason, "stop")
 
 
-def _anthropic_send(client, model_name: str, prompt: str, extra: dict) -> tuple:
+def _anthropic_send(client, model_name: str, prompt: str, _extra: dict) -> tuple:
+    # No sampling parameters are sent: since Anthropic API version 2026-10-21 (the
+    # default from anthropic SDK 2.x), temperature/top_p/top_k return a 400 on every
+    # Claude model, and anthropic 2.6.0's messages.create has no temperature
+    # argument. invoke_anthropic refuses a temperature before we get here.
+    # Source: https://platform.claude.com/docs/en/api/migration-2026-10-21
     response = client.messages.create(
         model=model_name,
         max_tokens=4096,
         messages=[{"role": "user", "content": prompt}],
-        **extra
     )
     return _completion("Anthropic", response.content[0].text, response.stop_reason, "end_turn")
 
@@ -268,9 +272,18 @@ def invoke_anthropic(model_name: str, prompt: str, temperature: Optional[float] 
     """Invoke an Anthropic model (e.g. "claude-haiku-4-5") via the Anthropic SDK.
 
     Returns (response text, complete, incomplete_reason). Raises ValueError if
-    ANTHROPIC_API_KEY is not set or the model fails. temperature None = model default.
+    ANTHROPIC_API_KEY is not set or the model fails.
+
+    temperature must be None: Claude models no longer accept sampling parameters
+    (see _anthropic_send). A value is refused loudly rather than dropped, so a run
+    can never be labelled with a temperature the model did not use.
     """
-    return _invoke_sdk(ANTHROPIC, model_name, prompt, temperature)
+    if temperature is not None:
+        raise ValueError(
+            f"Anthropic model {model_name} cannot be sent temperature={temperature}: the Anthropic API "
+            "rejects temperature on every Claude model (API version 2026-10-21). "
+            "Set \"supports_temperature\": false for \"anthropic\" in models.json.")
+    return _invoke_sdk(ANTHROPIC, model_name, prompt, None)
 
 
 # ---------------------------------------------------------------------------
