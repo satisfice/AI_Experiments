@@ -18,33 +18,6 @@ from utils import format_error
 logger = logging.getLogger("experiment")
 
 
-def display_last_run_offer(config):
-    """Display previous run configuration and ask if user wants to use it."""
-    click.echo("\n" + "=" * 70)
-    click.echo("PREVIOUS EXPERIMENT CONFIGURATION")
-    click.echo("=" * 70 + "\n")
-
-    timestamp = config.get("timestamp", "unknown")
-    click.echo(f"Last run: {timestamp}\n")
-
-    click.echo("Configuration:")
-    click.echo(f"  Models:       {', '.join(config.get('model', []))}")
-    click.echo(f"  Format:       {config.get('format_type', 'not set')}")
-    click.echo(f"  Prompts:      {', '.join(config.get('prompts', []))}")
-    click.echo(f"  Experiments:  {', '.join(config.get('experiments', []))}")
-    click.echo(f"  Iterations:   {config.get('iterations', 'not set')}")
-    click.echo(f"  Temperatures: {', '.join(config.get('temperatures', [])) if config.get('temperatures') else 'default'}")
-    if config.get('batch_file'):
-        click.echo(f"  Batch file:   {config.get('batch_file')}")
-    click.echo()
-
-    try:
-        use_previous = click.confirm("Use previous configuration?", default=True)
-        return use_previous
-    except click.Abort:
-        return False
-
-
 def confirm_or_assume(question: str, assume_yes: bool) -> bool:
     """
     Ask a yes/no question (default yes), or auto-answer yes when assume_yes is set.

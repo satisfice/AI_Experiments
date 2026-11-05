@@ -298,3 +298,9 @@ USER: Next bug, please.
 CLAUDE: Bug 3 (up-front resume check ignored temperature). Wrote test_resume_check_is_per_temperature first (t01 has iterations 1-2, t08 has 1, run both at -i 2); it failed on the old code (t08 silently resumed, never reported). Fix: find_incomplete_combos checks each temperature tag the run will use (txx for models without temperature support; invalid values skipped and left to the run loop to report). Report lines now include the temperature tag. Generated files unchanged in all snapshots; only report lines differ. Code Health 10.0.
 
 ---
+
+USER: Bug 4
+
+CLAUDE: Confirmed display_last_run_offer() was referenced nowhere (code, docs, HTML); deleted it from experiment_prompts.py. 14 tests pass; Code Health 10.0.
+
+---
