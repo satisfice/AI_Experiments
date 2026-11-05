@@ -256,3 +256,9 @@ Built experiment_server.py (port 5001; /api/options, /api/preview, /api/run, /ap
 USER: (Mid-task) "Your user interface sucks." Clarified: complaint is about Claude's session conduct, not the web page. Logged in claude_errors.log; specifics not given.
 
 ---
+
+USER: Running .\experiment_server.py in PowerShell fails: ModuleNotFoundError: No module named flask.
+
+CLAUDE: py.exe launcher maps the "#!/usr/bin/env python3" shebang to py -3, i.e. the newest install (Python 3.14 in AppData), which has none of the project packages. User asked for both a clear error message and a system install; install premise was wrong (3.14 needs all deps, not just Flask), so asked again. User chose auto-relaunch: experiment_server.py now re-runs itself under the repo .venv when Flask is missing (with a loop guard and exit-code passthrough), else prints a message naming sys.executable and the fix commands. Code Health 10.0. README updated.
+
+---

@@ -23,9 +23,47 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from flask import Flask, jsonify, request
-
 PROJECT_DIR = Path(__file__).resolve().parent
+VENV_PYTHON = PROJECT_DIR.parents[1] / ".venv" / "Scripts" / "python.exe"  # repo-root .venv (Windows)
+
+RELAUNCH_GUARD = "EXPERIMENT_SERVER_RELAUNCHED"  # set in the child to prevent relaunch loops
+
+
+def _relaunch_in_venv() -> None:
+    """Re-run this script under the repo .venv Python, then exit with its return code.
+
+    Called when Flask is missing. Typing `.\\experiment_server.py` lets py.exe pick
+    the newest installed Python, which usually lacks the project's packages.
+    Returns without relaunching if .venv is absent or this already is a relaunch.
+    """
+    if not VENV_PYTHON.exists() or os.environ.get(RELAUNCH_GUARD):
+        return
+    print(f"experiment_server.py: Flask not found for {sys.executable}\n"
+          f"Relaunching with the project virtual environment: {VENV_PYTHON}", file=sys.stderr)
+    child = subprocess.Popen([str(VENV_PYTHON), str(Path(__file__).resolve()), *sys.argv[1:]],
+                             env=dict(os.environ, **{RELAUNCH_GUARD: "1"}))
+    while True:
+        try:
+            sys.exit(child.wait())
+        except KeyboardInterrupt:
+            pass  # Ctrl+C reaches the child too; keep waiting so it can shut down cleanly
+
+
+try:
+    from flask import Flask, jsonify, request
+except ImportError:
+    _relaunch_in_venv()
+    # Still here: no .venv, or the .venv itself lacks Flask.
+    sys.exit(
+        f"experiment_server.py: the Flask package is not installed for this Python:\n"
+        f"    {sys.executable}\n\n"
+        f"Run it with the project's virtual environment instead:\n"
+        f"    {VENV_PYTHON} {Path(__file__).name}\n"
+        f"or activate it first (PowerShell: ..\\..\\.venv\\Scripts\\Activate.ps1), then: python {Path(__file__).name}\n\n"
+        f"Or install the dependencies into this Python:\n"
+        f"    \"{sys.executable}\" -m pip install flask click plotly pyyaml python-dotenv openai anthropic"
+    )
+
 sys.path.insert(0, str(PROJECT_DIR))
 
 from cli_helpers import collect_available_values  # noqa: E402

@@ -141,6 +141,8 @@ python experiment_server.py [--port PORT] [--host HOST]
 
 Then open http://127.0.0.1:5001 in a browser.
 
+**Which Python runs it:** typing `.\experiment_server.py` in PowerShell lets the Windows `py.exe` launcher pick the newest installed Python, which usually lacks the project's packages. If Flask is missing, the script automatically relaunches itself with the repo-root virtual environment (`AI_Experiments\.venv\Scripts\python.exe`) and says so. If that `.venv` doesn't exist or lacks Flask, it exits with a message naming the Python it ran under and the commands to fix it. Experiments started from the page run under the same Python as the server.
+
 **Parameters:**
 
 - `-h, --help`: Show help
