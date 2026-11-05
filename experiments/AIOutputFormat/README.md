@@ -347,6 +347,12 @@ Example:
 20260216175231-animals5-animals-fh-llama-txx-02.txt
 ```
 
+### Experiment logs
+
+For each model and experiment, `experiment.py` also writes `results/<timestamp>-<experiment>.log`. It lists the prompts, formats, temperatures, and iterations, the number of files generated per (temperature, prompt) combination, the files containing non-ASCII characters, and totals. A resumed run reuses the original timestamp, so it **appends** a "later run" section to the same log instead of overwriting it. Logs are ignored by `summarize.py`.
+
+Logs written before 2026-11-05 describe only the **last** temperature/prompt combination of each experiment (and a resumed run could overwrite them), so their file counts undercount what was generated.
+
 ## Workflow
 
 1. Create prompt files (e.g., `animals.prompt`)

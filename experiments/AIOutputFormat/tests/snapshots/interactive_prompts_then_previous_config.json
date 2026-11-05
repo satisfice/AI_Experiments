@@ -87,7 +87,7 @@
       "Enter temperature values (2-digit format like 08 for 0.8, or leave blank for default)",
       "  0) Use previous: 07",
       "Enter temperature #1 (or press Enter to finish, or '0' for previous):  []: 0",
-      "Experiment log saved: results/20260101000001-e1.log",
+      "Experiment log updated: results/20260101000001-e1.log",
       "",
       "================================================================================",
       "EXPERIMENT BATCH COMPLETED SUCCESSFULLY",
@@ -96,7 +96,7 @@
   ],
   "files": {
     "results/20260101000001-e1-p1-fh-llama318b-t07-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=314\ntemperature=0.7\ncafé",
-    "results/20260101000001-e1.log": "Experiment Log\n==============\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: llama3.1:8b\nPrompt: p1.prompt\nFormat(s): json\nTemperature: 07\nIterations: 1\n\nNo files required UTF-8 encoding (all outputs contained only ASCII characters).\n\nTotal Files Generated: 0\nFiles with Non-ASCII Characters: 0\n",
+    "results/20260101000001-e1.log": "Experiment Log\n==============\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: llama3.1:8b\nPrompt(s): p1.prompt\nFormat(s): json\nTemperature(s): 07\nIterations: 1\n\nFiles generated per combination (this run):\n  temperature 07, prompt p1.prompt: 1\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000001-e1-p1-fh-llama318b-t07-01.json\n\nTotal Files Generated: 1\nFiles with Non-ASCII Characters: 1\n\n\nExperiment Log (later run: resume or re-run)\n=============================================\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: llama3.1:8b\nPrompt(s): p1.prompt\nFormat(s): json\nTemperature(s): 07\nIterations: 1\n\nFiles generated per combination (this run):\n  temperature 07, prompt p1.prompt: 0\n\nNo files required UTF-8 encoding (all outputs contained only ASCII characters).\n\nTotal Files Generated: 0\nFiles with Non-ASCII Characters: 0\n",
     "results/meta/20260101000001-e1-p1-fh-llama318b-t07-01.meta.json": "{\"responseComplete\": true}"
   },
   "last_run": {

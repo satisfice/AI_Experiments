@@ -286,3 +286,9 @@ USER: Fix bug 5 so temperature is actually sent
 CLAUDE: generate() now takes CallOptions(timeout, temperature); Ollama gets options.temperature, OpenAI/Anthropic get temperature= (omitted when None; 0.0 handled via is-not-None). experiment.py passes the parsed value for providers with supports_temperature. Test fake now records the received temperature; snapshot diff verified that all 150 output files received the value in their filename (txx -> None) and nothing else changed. Real check: llama3.1:8b gave identical answers at 0.0 and varied at 1.5. providers.py restructured (table-driven SDK specs) to remove a Code Health regression: 9.31 -> 10.0. Found: repo .venv lacks openai and anthropic packages.
 
 ---
+
+USER: Next bug, please.
+
+CLAUDE: Bug 1 (experiment log). Confirmed nothing reads .log files (trial_loading skips them). Real latest log named only animals_random_hard / t08 / 140 files of a 1,120-file run. Also found a resumed run reuses the timestamp and overwrote the original log. Fixed: one log per model+experiment covering all temperatures and prompt files with a per-combination count; a later run with the same timestamp appends a section. Re-recorded snapshots; verified only .log files and log console lines changed. README documents the log and that pre-fix logs undercount.
+
+---

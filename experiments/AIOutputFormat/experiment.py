@@ -623,66 +623,103 @@ def run_prompt_file(slot: Slot, prompt_file_idx: int, prompt_file: str, batch: B
     return combo
 
 
-def run_temperature(mr: ModelRun, exp_ref: Tuple[int, str], temp_idx: int, batch: Batch) -> ComboResult:
-    """Run every prompt file at one temperature. Returns the LAST prompt file's result
-    (which is what the experiment log records), or the timed-out one."""
+def run_temperature(mr: ModelRun, exp_ref: Tuple[int, str], temp_idx: int, batch: Batch) -> List[ComboResult]:
+    """Run every prompt file at one temperature. Returns one ComboResult per prompt file
+    run; on a model timeout the list stops at the timed-out one."""
     temperature = mr.temperatures[temp_idx - 1]
     temp_float, temp_component = parse_temperature_or_exit(temperature)
     logger.info(f"Model supports temperature: {mr.supports_temp}")
     slot = Slot(mr, exp_ref[0], exp_ref[1], temp_idx, temperature, temp_component, temp_float)
-    combo = None
+    combos = []
     for prompt_file_idx, prompt_file in enumerate(batch.settings.prompts, 1):
-        combo = run_prompt_file(slot, prompt_file_idx, prompt_file, batch)
-        if combo.timed_out:
+        combos.append(run_prompt_file(slot, prompt_file_idx, prompt_file, batch))
+        if combos[-1].timed_out:
             break
-    return combo
+    return combos
 
 
-def write_experiment_log(exp: str, model: str, combo: ComboResult, batch: Batch) -> None:
-    """Write results/<timestamp>-<experiment>.log summarizing the files of `combo`.
+def temperature_label(temperature: Optional[str]) -> str:
+    """Display form of a temperature as typed: '08', or 'default' for none."""
+    return temperature if temperature and temperature != 'default' else 'default'
 
-    Known limitation (kept for now): only the last temperature/prompt combination
-    of the experiment is described.
-    """
-    log_path = Path("results") / f"{combo.first_timestamp}-{exp}.log"
-    files_with_translations = [name for name, has_non_ascii in combo.processed_files if has_non_ascii]
+
+def non_ascii_section(files: List[Tuple[str, bool]]) -> List[str]:
+    """Log lines listing output files that contain non-ASCII characters."""
+    flagged = [name for name, has_non_ascii in files if has_non_ascii]
+    if not flagged:
+        return ["No files required UTF-8 encoding (all outputs contained only ASCII characters)."]
+    return (["Files Requiring UTF-8 Encoding (Non-ASCII Characters):",
+             "-----------------------------------------------------"]
+            + [f"  - {name}" for name in flagged])
+
+
+@dataclass
+class ExperimentSummary:
+    """Everything one model produced for one experiment, across temperatures and prompt files."""
+    exp: str
+    model: str
+    combos: List[ComboResult]
+
+    @property
+    def timestamp(self) -> str:
+        """Timestamp of the first combination that has one; names the log file."""
+        return next(c.first_timestamp for c in self.combos if c.first_timestamp)
+
+    @property
+    def files(self) -> List[Tuple[str, bool]]:
+        return [f for combo in self.combos for f in combo.processed_files]
+
+
+def experiment_log_lines(summary: ExperimentSummary, settings: RunSettings) -> List[str]:
+    """Log body: run parameters, files per (temperature, prompt) combination, totals."""
+    files = summary.files
+    temps = list(dict.fromkeys(temperature_label(c.temperature) for c in summary.combos))
     lines = [
-        "Experiment Log", "==============", "",
-        f"Timestamp: {combo.first_timestamp}",
-        f"Experiment: {exp}",
-        f"Model: {model}",
-        f"Prompt: {combo.prompt_file}",
-        f"Format(s): {', '.join(batch.settings.formats)}",
-        f"Temperature: {combo.temperature if combo.temperature else 'default'}",
-        f"Iterations: {batch.settings.iterations}", "",
+        f"Timestamp: {summary.timestamp}",
+        f"Experiment: {summary.exp}",
+        f"Model: {summary.model}",
+        f"Prompt(s): {', '.join(settings.prompts)}",
+        f"Format(s): {', '.join(settings.formats)}",
+        f"Temperature(s): {', '.join(temps)}",
+        f"Iterations: {settings.iterations}", "",
+        "Files generated per combination (this run):",
     ]
-    if files_with_translations:
-        lines += ["Files Requiring UTF-8 Encoding (Non-ASCII Characters):",
-                  "-----------------------------------------------------"]
-        lines += [f"  - {name}" for name in files_with_translations]
-    else:
-        lines.append("No files required UTF-8 encoding (all outputs contained only ASCII characters).")
-    lines += ["", f"Total Files Generated: {len(combo.processed_files)}",
-              f"Files with Non-ASCII Characters: {len(files_with_translations)}"]
+    lines += [f"  temperature {temperature_label(c.temperature)}, prompt {c.prompt_file}: {len(c.processed_files)}"
+              for c in summary.combos]
+    lines += [""] + non_ascii_section(files)
+    lines += ["", f"Total Files Generated: {len(files)}",
+              f"Files with Non-ASCII Characters: {sum(1 for _, has_non_ascii in files if has_non_ascii)}"]
+    return lines
+
+
+def write_experiment_log(summary: ExperimentSummary, settings: RunSettings) -> None:
+    """Write results/<timestamp>-<experiment>.log covering all of this experiment's combinations.
+
+    A resumed run reuses the original timestamp and so the same log name; its
+    section is appended below the earlier one instead of overwriting it.
+    """
+    log_path = Path("results") / f"{summary.timestamp}-{summary.exp}.log"
+    appending = log_path.exists()
+    header = (["", "", "Experiment Log (later run: resume or re-run)", "=" * 45, ""] if appending
+              else ["Experiment Log", "==============", ""])
 
     logger.debug(f"Writing experiment log to {log_path}")
-    with open(log_path, 'w', encoding='utf-8') as f:
-        f.write("\n".join(lines) + "\n")
-    click.echo(f"Experiment log saved: {log_path}")
-    logger.info(f"Completed: {exp} ({model}). Generated {len(combo.processed_files)} files.")
+    with open(log_path, 'a' if appending else 'w', encoding='utf-8') as f:
+        f.write("\n".join(header + experiment_log_lines(summary, settings)) + "\n")
+    click.echo(f"Experiment log {'updated' if appending else 'saved'}: {log_path}")
+    logger.info(f"Completed: {summary.exp} ({summary.model}). Generated {len(summary.files)} files.")
 
 
 def run_experiment(mr: ModelRun, exp_ref: Tuple[int, str], batch: Batch) -> bool:
     """Run all temperatures for one experiment, then write its log. Returns True on model timeout."""
-    combo = None
+    combos = []
     for temp_idx in range(1, len(mr.temperatures) + 1):
-        combo = run_temperature(mr, exp_ref, temp_idx, batch)
-        if combo.timed_out:
+        combos += run_temperature(mr, exp_ref, temp_idx, batch)
+        if combos[-1].timed_out:
             return True
-    if combo.first_timestamp:
-        write_experiment_log(exp_ref[1], mr.actual_model, combo, batch)
+    if any(c.first_timestamp for c in combos):
+        write_experiment_log(ExperimentSummary(exp_ref[1], mr.actual_model, combos), batch.settings)
     return False
-
 
 def run_model(index: int, shortcut: str, batch: Batch) -> None:
     """Run every experiment for one model; record the model if it times out."""
