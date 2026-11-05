@@ -192,6 +192,13 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         """2 models (one without temperature support) x 2 formats x 2 prompts x 2 temps x 2 iterations."""
         self.assert_snapshot("full_matrix", [self.run_cli(self.args())])
 
+    def test_debug_logging(self):
+        """--debug: locks the order and text of every log line, including a resume and a timeout."""
+        first = self.run_cli(self.args(iterations=1, extra=("--yes", "--debug")))
+        second = self.run_cli(self.args(iterations=2, extra=("--yes", "--debug")),
+                              fake=FakeModels(timeout_models=[OLLAMA_MODEL]))
+        self.assert_snapshot("debug_logging", [first, second])
+
     def test_two_experiments_hard_all_formats(self):
         out = self.run_cli(self.args(models=(OLLAMA_MODEL,), formats=("all",), prompts=("p1.prompt",),
                                      experiments=("e1", "e2"), temps=("05",), iterations=1, hardness="hard"))

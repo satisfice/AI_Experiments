@@ -8,7 +8,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 from dataclasses import dataclass, field
-from typing import Any, Callable, List, Dict, Optional, Tuple
+from itertools import product
+from typing import Any, Callable, List, Dict, NamedTuple, Optional, Tuple
 
 from providers import generate, get_provider, reinitialize_ollama_model, invoke_ollama
 from ollama_service import ensure_ollama_running
@@ -63,16 +64,23 @@ class RunContext:
 
 @dataclass
 class RunSettings:
-    """The experiment parameters saved to .experiment_last_run.json for the next run."""
+    """All experiment.py command-line parameters (field names match the click options).
+
+    Missing values are filled in interactively by fill_missing_settings. Every field
+    except restart, assume_yes and start_ollama is saved to .experiment_last_run.json.
+    """
     models: Tuple[str, ...]
     formats: List[str]
     prompts: Tuple[str, ...]
     experiments: Tuple[str, ...]
-    iterations: int
+    iterations: Optional[int]
     temperatures: Tuple[str, ...]
     batch_file: Optional[str]
     debug: bool
-    format_hardness: str
+    format_hardness: Optional[str]
+    restart: bool = False
+    assume_yes: bool = False
+    start_ollama: bool = True
 
 
 def temperature_tag(supports_temp: bool, temp_component: Optional[str]) -> str:
@@ -417,18 +425,24 @@ def report(message: str, level: int = logging.INFO, err: bool = False, exc_info:
     logger.log(level, message, exc_info=exc_info)
 
 
-def _handle_timeout(model: str, prompt_idx: int, iteration: int, attempt: int) -> None:
+class IterationRef(NamedTuple):
+    """Which batch prompt (1-based) and iteration a generation belongs to."""
+    prompt_idx: int
+    iteration: int
+
+
+def _handle_timeout(model: str, ref: IterationRef, attempt: int) -> None:
     """Report a timed-out attempt and, if retries remain, reinitialize the model."""
     total_attempts = MAX_GENERATION_RETRIES + 1
     timeout_secs = get_model_timeout(model)
-    report(f"TIMEOUT: {model} exceeded {timeout_secs}s on prompt {prompt_idx},"
-           f" iteration {iteration}, attempt {attempt}/{total_attempts}", logging.ERROR, err=True)
+    report(f"TIMEOUT: {model} exceeded {timeout_secs}s on prompt {ref.prompt_idx},"
+           f" iteration {ref.iteration}, attempt {attempt}/{total_attempts}", logging.ERROR, err=True)
     if attempt <= MAX_GENERATION_RETRIES:
         report(f"Reinitializing {model} before retry {attempt + 1}/{total_attempts}...", logging.WARNING)
         reinitialize_ollama_model(model)
 
 
-def generate_with_retries(job: FormatJob, prompt: str, prompt_idx: int, iteration: int) -> Generation:
+def generate_with_retries(job: FormatJob, prompt: str, ref: IterationRef) -> Generation:
     """Call the model, retrying (after reinitializing) on timeouts only.
 
     Ctrl-C exits the program. Any other error ends this iteration without retry.
@@ -447,10 +461,10 @@ def generate_with_retries(job: FormatJob, prompt: str, prompt_idx: int, iteratio
             sys.exit(1)
         except TimeoutError:
             result.timed_out = True
-            _handle_timeout(model, prompt_idx, iteration, attempt)
+            _handle_timeout(model, ref, attempt)
         except Exception as e:
             result.failed = True
-            report(f"Error processing prompt {prompt_idx}, iteration {iteration}: {type(e).__name__}: {e}",
+            report(f"Error processing prompt {ref.prompt_idx}, iteration {ref.iteration}: {type(e).__name__}: {e}",
                    logging.ERROR, err=True, exc_info=True)
             return result
     return result
@@ -499,13 +513,13 @@ def pending_iterations(completed: Dict[int, tuple], iterations: int) -> List[int
     return [i for i in range(1, iterations + 1) if i not in completed]
 
 
-def run_iteration(job: FormatJob, prompt: str, prompt_idx: int, iteration: int, timestamp: str) -> Generation:
+def run_iteration(job: FormatJob, prompt: str, ref: IterationRef, timestamp: str) -> Generation:
     """Generate one output and save it. Returns the Generation (saved_file set if written)."""
-    generation = generate_with_retries(job, prompt, prompt_idx, iteration)
+    generation = generate_with_retries(job, prompt, ref)
     if generation.retries_exhausted or generation.failed:
         return generation  # nothing to save
     logger.debug(f"Generated output, length: {len(generation.output)} characters")
-    generation.saved_file = save_output(generate_filename(timestamp, job.key, job.temp_tag, iteration), generation)
+    generation.saved_file = save_output(generate_filename(timestamp, job.key, job.temp_tag, ref.iteration), generation)
     return generation
 
 
@@ -531,7 +545,7 @@ def process_format(job: FormatJob, run: RunContext) -> FormatResult:
         for iteration in pending:
             report(f"Processing {progress_label(job, prompt_idx, len(prompts))}, "
                    f"iteration {iteration}/{iterations}, format {format_type}...")
-            generation = run_iteration(job, prompt, prompt_idx, iteration, timestamp)
+            generation = run_iteration(job, prompt, IterationRef(prompt_idx, iteration), timestamp)
             if generation.retries_exhausted:
                 result.timed_out = True
                 return result
@@ -672,9 +686,458 @@ def prompt_for_format(previous_value=None):
         index += 1
 
 
+# ---------------------------------------------------------------------------
+# Gathering parameters (command line first, interactive prompts for the rest)
+# ---------------------------------------------------------------------------
+
+def previous_value(previous_config: Optional[dict], key: str) -> Optional[tuple]:
+    """A list value from the previous run's config as a tuple, or None if absent/empty."""
+    if not previous_config:
+        return None
+    value = previous_config.get(key, [])
+    if isinstance(value, str):  # old-style configs stored a single format as a string
+        value = [value] if value else []
+    return tuple(value) if value else None
+
+
+def nothing_specified(settings: RunSettings) -> bool:
+    """True if none of models, formats, prompts or experiments came from the command line."""
+    return not (settings.models or settings.formats or settings.prompts or settings.experiments)
+
+
+def show_previous_config(previous_config: dict) -> None:
+    """Display the previous run's configuration, which the prompts offer as Option 0."""
+    def joined(key):
+        return ', '.join(previous_config.get(key, []))
+
+    fmt_config = previous_config.get('format_type', [])
+    click.echo("\n" + "=" * 70)
+    click.echo("PREVIOUS EXPERIMENT CONFIGURATION (available as Option 0)")
+    click.echo("=" * 70 + "\n")
+    click.echo(f"Last run: {previous_config.get('timestamp', 'unknown')}\n")
+    click.echo("Configuration:")
+    click.echo(f"  Models:       {joined('model')}")
+    click.echo(f"  Formats:      {fmt_config if isinstance(fmt_config, str) else ', '.join(fmt_config)}")
+    click.echo(f"  Prompts:      {joined('prompts')}")
+    click.echo(f"  Experiments:  {joined('experiments')}")
+    click.echo(f"  Iterations:   {previous_config.get('iterations', 'not set')}")
+    click.echo(f"  Temperatures: {joined('temperatures') if previous_config.get('temperatures') else 'default'}")
+    click.echo(f"  Format Hardness: {previous_config.get('format_hardness', 'not set')}")
+    if previous_config.get('batch_file'):
+        click.echo(f"  Batch file:   {previous_config.get('batch_file')}")
+    click.echo()
+
+
+def require(values: tuple, what: str) -> tuple:
+    """Exit with an error if a required multi-value parameter ended up empty."""
+    if not values:
+        click.echo(format_error("experiment", f"At least one {what} is required"), err=True)
+        sys.exit(1)
+    return values
+
+
+def all_model_shortcuts() -> List[str]:
+    """Every model shortcut configured in models.json."""
+    return [shortcut for models_dict in get_available_models().values() for shortcut in models_dict]
+
+
+def ask_models(previous_config: Optional[dict]) -> tuple:
+    click.echo(f"Available models: {', '.join(sorted(all_model_shortcuts()))}")
+    return require(prompt_for_multiple("Enter model", validate_fn=validate_model,
+                                       previous_value=previous_value(previous_config, 'model')), "model")
+
+
+def ask_hardness(previous_config: Optional[dict]) -> str:
+    previous_hardness = previous_config.get('format_hardness') if previous_config else None
+    return click.prompt("Enter format hardness", type=click.Choice(['soft', 'hard']),
+                        default=previous_hardness or 'soft', show_default=True)
+
+
+def ask_iterations(previous_config: Optional[dict]) -> int:
+    previous_iterations = previous_config.get('iterations', 1) if previous_config else 1
+    return click.prompt("Enter number of iterations (1-99)", type=click.IntRange(1, 99), default=previous_iterations)
+
+
+def ask_temperatures(previous_config: Optional[dict]) -> tuple:
+    click.echo("Enter temperature values (2-digit format like 08 for 0.8, or leave blank for default)")
+    return prompt_for_multiple("Enter temperature", previous_value=previous_value(previous_config, 'temperatures'))
+
+
+def check_models_available(settings: RunSettings) -> None:
+    """Start Ollama if needed, test each model, and stop if the user declines to continue."""
+    click.echo("\n" + "=" * 70)
+    click.echo("SANITY CHECK: Testing selected model access times")
+    click.echo("=" * 70 + "\n")
+
+    start_ollama_if_needed(list(settings.models), allowed=settings.start_ollama)
+    access_times = check_model_access_times(list(settings.models))
+
+    if any(t is None for t in access_times.values()):
+        if not present_model_access_report(access_times, assume_yes=settings.assume_yes):
+            click.echo(format_error("experiment", "Experiment cancelled by user"), err=True)
+            sys.exit(0)
+    else:
+        click.echo("All selected models are available.\n")
+    click.echo()
+
+
+def fill_missing_settings(settings: RunSettings, previous_config: Optional[dict]) -> None:
+    """Prompt for every parameter not given on the command line (in a fixed order)."""
+    fill_models_and_formats(settings, previous_config)
+    fill_run_parameters(settings, previous_config)
+
+
+def fill_models_and_formats(settings: RunSettings, previous_config: Optional[dict]) -> None:
+    """Models (then the availability check), formats and format hardness."""
+    if not settings.models:
+        settings.models = ask_models(previous_config)
+    check_models_available(settings)
+
+    if not settings.formats:
+        settings.formats = prompt_for_format(previous_value=previous_value(previous_config, 'format_type'))
+    settings.formats = normalize_formats(settings.formats)  # always a list of concrete formats from here on
+
+    if not settings.format_hardness:
+        settings.format_hardness = ask_hardness(previous_config)
+
+
+def fill_run_parameters(settings: RunSettings, previous_config: Optional[dict]) -> None:
+    """Prompt files, experiment names, iterations and temperatures."""
+    if not settings.prompts:
+        settings.prompts = require(prompt_for_multiple("Enter prompt file path", is_path=True,
+                                                       previous_value=previous_value(previous_config, 'prompts')),
+                                   "prompt file")
+    if not settings.experiments:
+        settings.experiments = require(prompt_for_multiple("Enter experiment name",
+                                                           previous_value=previous_value(previous_config, 'experiments')),
+                                       "experiment name")
+    if settings.iterations is None:
+        settings.iterations = ask_iterations(previous_config)
+    if settings.temperatures:
+        return
+    if settings.assume_yes:
+        click.echo("No temperature given; using model default temperature [--yes]")
+    else:
+        settings.temperatures = ask_temperatures(previous_config)
+
+
+# ---------------------------------------------------------------------------
+# Run setup
+# ---------------------------------------------------------------------------
+
+def configure_logging(debug: bool) -> None:
+    """Log to stderr and experiment_run.log; DEBUG level with --debug, else WARNING."""
+    logging.basicConfig(
+        level=logging.DEBUG if debug else logging.WARNING,
+        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+        handlers=[logging.StreamHandler(sys.stderr), logging.FileHandler('experiment_run.log', mode='a')],
+        force=True
+    )
+
+
+def log_batch_start(settings: RunSettings) -> None:
+    logger.info("=" * 80)
+    logger.info("EXPERIMENT BATCH START")
+    logger.info(f"Models: {', '.join(settings.models)}")
+    logger.info(f"Experiments: {', '.join(settings.experiments)}")
+    logger.info(f"Prompts: {', '.join(settings.prompts)}")
+    logger.info(f"Temperatures: {', '.join(settings.temperatures) if settings.temperatures else 'default'}")
+    logger.info(f"Formats: {', '.join(settings.formats) if settings.formats else 'all'}, Iterations: {settings.iterations}")
+    logger.info(f"Debug mode: {settings.debug}")
+    logger.info("=" * 80)
+
+
+def validate_models_or_exit(models: tuple) -> None:
+    for m in models:
+        is_valid, error_msg = validate_model(m)
+        if not is_valid:
+            click.echo(format_error("experiment", error_msg), err=True)
+            sys.exit(1)
+
+
+def find_incomplete_combos(settings: RunSettings) -> List[tuple]:
+    """(model, experiment, prompt_file, format, max_iteration) for every partly-done series."""
+    incomplete = []
+    hardness_code = hardness_code_for(settings.format_hardness)
+    for m, exp, prompt_file, fmt in product(settings.models, settings.experiments, settings.prompts, settings.formats):
+        key = OutputKey(resolve_model_name(m), exp, Path(prompt_file).stem, fmt, hardness_code)
+        completed = find_completed_iterations(key)
+        if completed and max(completed.keys()) < settings.iterations:
+            incomplete.append((m, exp, prompt_file, fmt, max(completed.keys())))
+    return incomplete
+
+
+def decide_resume_mode(settings: RunSettings) -> bool:
+    """True to skip already-completed iterations; asks the user if incomplete runs exist."""
+    if settings.restart:
+        logger.info("--restart flag set: regenerating all iterations")
+        return False
+
+    logger.info("Checking for incomplete experiments...")
+    incomplete = find_incomplete_combos(settings)
+    if not incomplete:
+        return True
+
+    click.echo(f"\nFound {len(set(c[:3] for c in incomplete))} incomplete experiment combination(s)")
+    for m, exp, prompt_file, fmt, max_iter in incomplete[:3]:
+        click.echo(f"  {m} / {exp} / {Path(prompt_file).stem} / {fmt}: up to iteration {max_iter}")
+    if len(incomplete) > 3:
+        click.echo(f"  ... and {len(incomplete) - 3} more")
+    click.echo()
+
+    if not confirm_or_assume("Resume from where you left off?", settings.assume_yes):
+        click.echo("Restarting from iteration 1 (may overwrite existing files)\n")
+        return False
+    click.echo("Resuming incomplete experiments\n")
+    logger.info("Resume mode enabled: will skip completed iterations")
+    return True
+
+
+def load_prompt_files(prompts: tuple) -> Dict[str, str]:
+    """Read every prompt file once, up front."""
+    logger.info("Pre-loading prompts into cache...")
+    cache = {}
+    for prompt_file in prompts:
+        with open(prompt_file, 'r') as f:
+            cache[prompt_file] = f.read()
+    logger.info(f"Cached {len(cache)} prompt file(s)")
+    return cache
+
+
+def build_run_context(settings: RunSettings, resume_mode: bool) -> RunContext:
+    """RunContext with format instructions computed once per format."""
+    logger.info(f"Formats to process: {', '.join(settings.formats)}")
+    logger.info("Pre-computing format instructions...")
+    instructions = {fmt: get_format_instruction(fmt, settings.format_hardness) for fmt in settings.formats}
+    logger.info(f"Cached {len(instructions)} format instruction(s)")
+    return RunContext(iterations=settings.iterations, format_hardness=settings.format_hardness,
+                      batch_file=settings.batch_file, resume_mode=resume_mode, format_instructions=instructions)
+
+
+# ---------------------------------------------------------------------------
+# Running the batch: model -> experiment -> temperature -> prompt file -> format
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Batch:
+    """Everything the nested run loops share."""
+    settings: RunSettings
+    run: RunContext
+    prompt_texts: Dict[str, str]                    # prompt file -> text
+    timed_out_models: set = field(default_factory=set)
+
+
+@dataclass
+class ModelRun:
+    """One model's identity and capabilities for this batch."""
+    index: int
+    shortcut: str
+    actual_model: str
+    provider: Any
+    supports_temp: bool
+    temperatures: List[Optional[str]]
+
+
+@dataclass
+class ComboResult:
+    """Files produced for one (temperature, prompt file) across all formats."""
+    temperature: Optional[str]
+    prompt_file: str
+    processed_files: List[Tuple[str, bool]] = field(default_factory=list)
+    first_timestamp: Optional[str] = None
+    timed_out: bool = False
+
+
+def parse_temperature_or_exit(temperature: Optional[str]) -> Tuple[Optional[float], Optional[str]]:
+    """(float value, filename component) for a temperature; 'default' means none applies."""
+    if temperature == 'default':
+        logger.info("Temperature: default (model does not support temperature parameter)")
+        return None, None
+    try:
+        temp_float, temp_component = parse_temperature(temperature)
+    except ValueError as e:
+        report(str(e), logging.ERROR, err=True)
+        sys.exit(1)
+    logger.info(f"Temperature: {temp_float if temp_float is not None else 'default'}")
+    return temp_float, temp_component
+
+
+def prepare_model(index: int, shortcut: str, actual_model: str, batch: Batch) -> ModelRun:
+    """Create the model's provider once and pick its temperatures."""
+    s = batch.settings
+    logger.info(f"Creating provider for {actual_model}...")
+    provider = get_provider(actual_model)
+    logger.info(f"Provider created for {actual_model}")
+
+    supports_temp = model_supports_temperature(actual_model)
+    temps_list = list(s.temperatures) if s.temperatures else [None]
+    if supports_temp:
+        return ModelRun(index, shortcut, actual_model, provider, True, temps_list)
+
+    # Models that don't support temperature only run once (use default temperature)
+    click.echo(f"Note: {actual_model} does not support temperature. Running once with default settings.")
+    n_exp, n_prompts = len(s.experiments), len(s.prompts)
+    logger.info(f"{actual_model} does not support temperature - will process {n_exp} experiment(s) x {n_prompts} prompt(s)"
+                f" = {n_exp * n_prompts} combinations instead of {n_exp * n_prompts * len(temps_list)}")
+    return ModelRun(index, shortcut, actual_model, provider, False, ['default'])
+
+
+def report_model_timeout(model: str) -> None:
+    report(f"TIMEOUT: {model} exceeded {get_model_timeout(model)}s (all retries exhausted)"
+           f" - skipping remaining formats and experiments for this model", logging.ERROR, err=True)
+
+
+@dataclass
+class Slot:
+    """One (model, experiment, temperature) position in the batch loops."""
+    mr: ModelRun
+    exp_idx: int
+    exp: str
+    temp_idx: int
+    temperature: Optional[str]
+    temp_component: Optional[str]
+
+
+def run_prompt_file(slot: Slot, prompt_file_idx: int, prompt_file: str, batch: Batch) -> ComboResult:
+    """Run every format for one prompt file at one temperature."""
+    s, mr = batch.settings, slot.mr
+    logger.info(f"\n--- Processing: Model {mr.index}/{len(s.models)}: {mr.shortcut}, "
+                f"Experiment {slot.exp_idx}/{len(s.experiments)}: {slot.exp}, "
+                f"Temp {slot.temp_idx}/{len(mr.temperatures)}: {slot.temperature}, "
+                f"Prompt {prompt_file_idx}/{len(s.prompts)}: {prompt_file} ---")
+    master_prompt = batch.prompt_texts[prompt_file]
+    logger.debug(f"Using cached prompt, length: {len(master_prompt)} characters")
+
+    combo = ComboResult(slot.temperature, prompt_file)
+    for fmt in s.formats:
+        job = FormatJob(
+            key=OutputKey(mr.actual_model, slot.exp, Path(prompt_file).stem, fmt, hardness_code_for(s.format_hardness)),
+            master_prompt=master_prompt,
+            temp_tag=temperature_tag(mr.supports_temp, slot.temp_component),
+            provider=mr.provider,
+            prompt_file_idx=prompt_file_idx,
+            total_prompt_files=len(s.prompts),
+        )
+        result = process_format(job, batch.run)
+        if result.timed_out:
+            report_model_timeout(mr.actual_model)
+            combo.timed_out = True
+            return combo
+        combo.processed_files.extend(result.processed_files)
+        if combo.first_timestamp is None:
+            combo.first_timestamp = result.timestamp
+    return combo
+
+
+def run_temperature(mr: ModelRun, exp_ref: Tuple[int, str], temp_idx: int, batch: Batch) -> ComboResult:
+    """Run every prompt file at one temperature. Returns the LAST prompt file's result
+    (which is what the experiment log records), or the timed-out one."""
+    temperature = mr.temperatures[temp_idx - 1]
+    _, temp_component = parse_temperature_or_exit(temperature)
+    logger.info(f"Model supports temperature: {mr.supports_temp}")
+    slot = Slot(mr, exp_ref[0], exp_ref[1], temp_idx, temperature, temp_component)
+    combo = None
+    for prompt_file_idx, prompt_file in enumerate(batch.settings.prompts, 1):
+        combo = run_prompt_file(slot, prompt_file_idx, prompt_file, batch)
+        if combo.timed_out:
+            break
+    return combo
+
+
+def write_experiment_log(exp: str, model: str, combo: ComboResult, batch: Batch) -> None:
+    """Write results/<timestamp>-<experiment>.log summarizing the files of `combo`.
+
+    Known limitation (kept for now): only the last temperature/prompt combination
+    of the experiment is described.
+    """
+    log_path = Path("results") / f"{combo.first_timestamp}-{exp}.log"
+    files_with_translations = [name for name, has_non_ascii in combo.processed_files if has_non_ascii]
+    lines = [
+        "Experiment Log", "==============", "",
+        f"Timestamp: {combo.first_timestamp}",
+        f"Experiment: {exp}",
+        f"Model: {model}",
+        f"Prompt: {combo.prompt_file}",
+        f"Format(s): {', '.join(batch.settings.formats)}",
+        f"Temperature: {combo.temperature if combo.temperature else 'default'}",
+        f"Iterations: {batch.settings.iterations}", "",
+    ]
+    if files_with_translations:
+        lines += ["Files Requiring UTF-8 Encoding (Non-ASCII Characters):",
+                  "-----------------------------------------------------"]
+        lines += [f"  - {name}" for name in files_with_translations]
+    else:
+        lines.append("No files required UTF-8 encoding (all outputs contained only ASCII characters).")
+    lines += ["", f"Total Files Generated: {len(combo.processed_files)}",
+              f"Files with Non-ASCII Characters: {len(files_with_translations)}"]
+
+    logger.debug(f"Writing experiment log to {log_path}")
+    with open(log_path, 'w', encoding='utf-8') as f:
+        f.write("\n".join(lines) + "\n")
+    click.echo(f"Experiment log saved: {log_path}")
+    logger.info(f"Completed: {exp} ({model}). Generated {len(combo.processed_files)} files.")
+
+
+def run_experiment(mr: ModelRun, exp_ref: Tuple[int, str], batch: Batch) -> bool:
+    """Run all temperatures for one experiment, then write its log. Returns True on model timeout."""
+    combo = None
+    for temp_idx in range(1, len(mr.temperatures) + 1):
+        combo = run_temperature(mr, exp_ref, temp_idx, batch)
+        if combo.timed_out:
+            return True
+    if combo.first_timestamp:
+        write_experiment_log(exp_ref[1], mr.actual_model, combo, batch)
+    return False
+
+
+def run_model(index: int, shortcut: str, batch: Batch) -> None:
+    """Run every experiment for one model; record the model if it times out."""
+    actual_model = resolve_model_name(shortcut)
+    logger.info(f"Resolved model shortcut '{shortcut}' to '{actual_model}' ({index}/{len(batch.settings.models)})")
+    if actual_model in batch.timed_out_models:
+        report(f"SKIPPING {actual_model} - previously timed out (all retries exhausted)", logging.WARNING, err=True)
+        return
+    mr = prepare_model(index, shortcut, actual_model, batch)
+    for exp_ref in enumerate(batch.settings.experiments, 1):
+        if run_experiment(mr, exp_ref, batch):
+            batch.timed_out_models.add(mr.actual_model)
+            return
+
+
+def print_final_summary(timed_out_models: set) -> None:
+    click.echo("\n" + "=" * 80)
+    logger.info("=" * 80)
+    if timed_out_models:
+        summary = ("\n!!! EXPERIMENT COMPLETED WITH TIMEOUTS !!!\n\n"
+                   "Models that timed out (all retries exhausted) and were skipped:\n")
+        summary += "".join(f"  - {m}\n" for m in sorted(timed_out_models))
+        summary += "\nThese models were not processed for remaining experiments."
+        report(summary, logging.ERROR, err=True)
+    else:
+        logger.info("EXPERIMENT BATCH COMPLETED SUCCESSFULLY")
+        click.echo("EXPERIMENT BATCH COMPLETED SUCCESSFULLY")
+    click.echo("=" * 80)
+    logger.info("=" * 80)
+
+
+def run_batch(settings: RunSettings, resume_mode: bool) -> None:
+    """Run every model, save the settings for next time, and print the summary."""
+    prompt_texts = load_prompt_files(settings.prompts)
+    batch = Batch(settings, build_run_context(settings, resume_mode), prompt_texts)
+    logger.info("Pre-computing model temperature support...")
+    for index, shortcut in enumerate(settings.models, 1):
+        run_model(index, shortcut, batch)
+    save_run_config(settings)
+    print_final_summary(batch.timed_out_models)
+
+
+# ---------------------------------------------------------------------------
+# Command line
+# ---------------------------------------------------------------------------
+
 @click.command()
-@click.option('-m', '--model', multiple=True, help=get_model_help())
-@click.option('-f', '--format', 'format_type', multiple=True, type=click.Choice(VALID_FORMATS + ['all']),
+@click.option('-m', '--model', 'models', multiple=True, help=get_model_help())
+@click.option('-f', '--format', 'formats', multiple=True, type=click.Choice(VALID_FORMATS + ['all']),
               help='Output format, or "all" for every format (can specify multiple times)')
 @click.option('-p', '--prompt', 'prompts', multiple=True, type=click.Path(exists=True),
               help='Path to file containing prompt (can specify multiple times)')
@@ -700,377 +1163,24 @@ def prompt_for_format(previous_value=None):
 @click.option('--start-ollama/--no-start-ollama', 'start_ollama', default=True,
               help='If an Ollama model is selected and Ollama is not running, start "ollama serve" '
                    'in the background (default: start). It is left running afterwards.')
-def main(model, format_type, prompts, experiments, iterations, temperatures, batch_file, debug, restart, format_hardness, assume_yes, start_ollama):
+def main(**options):
     """
     Generate LLM outputs with specified format(s), model(s), prompt(s), experiment(s), and temperature(s).
     Logs experiment details and any encoding translations required.
     """
-    available = get_available_models()
-    all_shortcuts = []
-    for provider, models_dict in available.items():
-        all_shortcuts.extend(models_dict.keys())
-
-    # Check for previous run configuration
+    settings = RunSettings(**options)
     previous_config = load_run_config()
+    if previous_config and nothing_specified(settings):
+        show_previous_config(previous_config)
+    fill_missing_settings(settings, previous_config)
 
-    if previous_config and not model and not format_type and not prompts and not experiments:
-        # Display previous run configuration for reference
-        click.echo("\n" + "=" * 70)
-        click.echo("PREVIOUS EXPERIMENT CONFIGURATION (available as Option 0)")
-        click.echo("=" * 70 + "\n")
-
-        timestamp = previous_config.get("timestamp", "unknown")
-        click.echo(f"Last run: {timestamp}\n")
-
-        click.echo("Configuration:")
-        click.echo(f"  Models:       {', '.join(previous_config.get('model', []))}")
-        # Handle both old-style (string) and new-style (list) format_type
-        fmt_config = previous_config.get('format_type', [])
-        fmt_display = fmt_config if isinstance(fmt_config, str) else ', '.join(fmt_config)
-        click.echo(f"  Formats:      {fmt_display}")
-        click.echo(f"  Prompts:      {', '.join(previous_config.get('prompts', []))}")
-        click.echo(f"  Experiments:  {', '.join(previous_config.get('experiments', []))}")
-        click.echo(f"  Iterations:   {previous_config.get('iterations', 'not set')}")
-        click.echo(f"  Temperatures: {', '.join(previous_config.get('temperatures', [])) if previous_config.get('temperatures') else 'default'}")
-        click.echo(f"  Format Hardness: {previous_config.get('format_hardness', 'not set')}")
-        if previous_config.get('batch_file'):
-            click.echo(f"  Batch file:   {previous_config.get('batch_file')}")
-        click.echo()
-
-    # Prompt for missing required parameters
-    if not model:
-        click.echo(f"Available models: {', '.join(sorted(all_shortcuts))}")
-        previous_models = tuple(previous_config.get('model', [])) if previous_config else None
-        model = prompt_for_multiple("Enter model", validate_fn=validate_model, previous_value=previous_models)
-        if not model:
-            click.echo(format_error("experiment", "At least one model is required"), err=True)
-            sys.exit(1)
-
-    # Test model access times AFTER models have been selected
-    click.echo("\n" + "=" * 70)
-    click.echo("SANITY CHECK: Testing selected model access times")
-    click.echo("=" * 70 + "\n")
-
-    start_ollama_if_needed(list(model), allowed=start_ollama)
-    access_times = check_model_access_times(list(model))
-
-    # Present results and ask for confirmation only if there are problems
-    problem_models = [m for m, t in access_times.items() if t is None]
-    if problem_models:
-        if not present_model_access_report(access_times, assume_yes=assume_yes):
-            click.echo(format_error("experiment", "Experiment cancelled by user"), err=True)
-            sys.exit(0)
-    else:
-        # All selected models are available, show brief status
-        click.echo("All selected models are available.\n")
-
-    click.echo()
-
-    if not format_type:
-        # Handle both old-style (string) and new-style (list) format_type in config
-        previous_formats = None
-        if previous_config:
-            fmt_config = previous_config.get('format_type', [])
-            if isinstance(fmt_config, str):
-                # Old style: single string
-                previous_formats = (fmt_config,) if fmt_config else None
-            else:
-                # New style: list
-                previous_formats = tuple(fmt_config) if fmt_config else None
-        format_type = prompt_for_format(previous_value=previous_formats)
-
-    # From here on, format_type is always a list of concrete formats ('all' expanded)
-    format_type = normalize_formats(format_type)
-
-    if not format_hardness:
-        previous_hardness = previous_config.get('format_hardness') if previous_config else None
-        format_hardness = click.prompt(
-            "Enter format hardness",
-            type=click.Choice(['soft', 'hard']),
-            default=previous_hardness or 'soft',
-            show_default=True
-        )
-
-    if not prompts:
-        previous_prompts = tuple(previous_config.get('prompts', [])) if previous_config else None
-        prompts = prompt_for_multiple("Enter prompt file path", is_path=True, previous_value=previous_prompts)
-        if not prompts:
-            click.echo(format_error("experiment", "At least one prompt file is required"), err=True)
-            sys.exit(1)
-
-    if not experiments:
-        previous_experiments = tuple(previous_config.get('experiments', [])) if previous_config else None
-        experiments = prompt_for_multiple("Enter experiment name", previous_value=previous_experiments)
-        if not experiments:
-            click.echo(format_error("experiment", "At least one experiment name is required"), err=True)
-            sys.exit(1)
-
-    if iterations is None:
-        previous_iterations = previous_config.get('iterations', 1) if previous_config else 1
-        iterations = click.prompt("Enter number of iterations (1-99)", type=click.IntRange(1, 99), default=previous_iterations)
-
-    if not temperatures and assume_yes:
-        click.echo("No temperature given; using model default temperature [--yes]")
-    elif not temperatures:
-        click.echo("Enter temperature values (2-digit format like 08 for 0.8, or leave blank for default)")
-        previous_temps = tuple(previous_config.get('temperatures', [])) if previous_config else None
-        temperatures = prompt_for_multiple("Enter temperature", previous_value=previous_temps)
-
-    # Configure logging based on debug flag
-    log_level = logging.DEBUG if debug else logging.WARNING
-    logging.basicConfig(
-        level=log_level,
-        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-        handlers=[
-            logging.StreamHandler(sys.stderr),
-            logging.FileHandler('experiment_run.log', mode='a')
-        ],
-        force=True
-    )
-
-    logger.info("=" * 80)
-    logger.info(f"EXPERIMENT BATCH START")
-    logger.info(f"Models: {', '.join(model)}")
-    logger.info(f"Experiments: {', '.join(experiments)}")
-    logger.info(f"Prompts: {', '.join(prompts)}")
-    logger.info(f"Temperatures: {', '.join(temperatures) if temperatures else 'default'}")
-    logger.info(f"Formats: {', '.join(format_type) if format_type else 'all'}, Iterations: {iterations}")
-    logger.info(f"Debug mode: {debug}")
-    logger.info("=" * 80)
-
-    # Default to [None] if no temperatures specified
-    temps_list = list(temperatures) if temperatures else [None]
-
-    # Validate all models
-    for m in model:
-        is_valid, error_msg = validate_model(m)
-        if not is_valid:
-            click.echo(format_error("experiment", error_msg), err=True)
-            sys.exit(1)
-
-    # Detect incomplete experiments and ask about resuming
-    resume_mode = True  # Default to resuming
-    if not restart:
-        # Check if any experiments are incomplete
-        logger.info("Checking for incomplete experiments...")
-        incomplete_combos = []
-        for m in model:
-            actual_model = resolve_model_name(m)
-            for exp in experiments:
-                for prompt_file in prompts:
-                    prompt_name = Path(prompt_file).stem
-                    for fmt in format_type:
-                        key = OutputKey(actual_model, exp, prompt_name, fmt, hardness_code_for(format_hardness))
-                        completed = find_completed_iterations(key)
-                        if completed and max(completed.keys()) < iterations:
-                            incomplete_combos.append(
-                                (m, exp, prompt_file, fmt, max(completed.keys()))
-                            )
-
-        if incomplete_combos and not restart:
-            click.echo(f"\nFound {len(set((c[0], c[1], c[2]) for c in incomplete_combos))} incomplete experiment combination(s)")
-            for combo in incomplete_combos[:3]:
-                m, exp, prompt_file, fmt, max_iter = combo
-                click.echo(f"  {m} / {exp} / {Path(prompt_file).stem} / {fmt}: up to iteration {max_iter}")
-            if len(incomplete_combos) > 3:
-                click.echo(f"  ... and {len(incomplete_combos) - 3} more")
-            click.echo()
-
-            if not confirm_or_assume("Resume from where you left off?", assume_yes):
-                resume_mode = False
-                click.echo("Restarting from iteration 1 (may overwrite existing files)\n")
-            else:
-                click.echo("Resuming incomplete experiments\n")
-                logger.info("Resume mode enabled: will skip completed iterations")
-    else:
-        resume_mode = False
-        logger.info("--restart flag set: regenerating all iterations")
-
-    # Track models that timed out and should be skipped
-    timed_out_models = set()
+    configure_logging(settings.debug)
+    log_batch_start(settings)
+    validate_models_or_exit(settings.models)
+    resume_mode = decide_resume_mode(settings)
 
     try:
-        # Optimization 1: Cache prompt files (read once, reuse across all iterations)
-        logger.info("Pre-loading prompts into cache...")
-        prompts_cache = {}
-        for prompt_file in prompts:
-            with open(prompt_file, 'r') as f:
-                prompts_cache[prompt_file] = f.read()
-        logger.info(f"Cached {len(prompts_cache)} prompt file(s)")
-
-        # Optimization 2: Cache format instructions (compute once)
-        # format_type was already normalized to a list of concrete formats
-        formats_to_process = format_type
-        logger.info(f"Formats to process: {', '.join(formats_to_process)}")
-
-        logger.info("Pre-computing format instructions...")
-        format_instructions_cache = {}
-        for fmt in formats_to_process:
-            format_instructions_cache[fmt] = get_format_instruction(fmt, format_hardness)
-        logger.info(f"Cached {len(format_instructions_cache)} format instruction(s)")
-
-        run_context = RunContext(iterations=iterations, format_hardness=format_hardness, batch_file=batch_file,
-                                 resume_mode=resume_mode, format_instructions=format_instructions_cache)
-
-        # Optimization 3: Cache model temperature support (check once per model)
-        logger.info("Pre-computing model temperature support...")
-        model_temp_support_cache = {}
-
-        # Iterate through all combinations, creating provider once per model
-        for model_idx, m in enumerate(model, 1):
-            # Resolve model shortcut to actual model name (once per model)
-            actual_model = resolve_model_name(m)
-            logger.info(f"Resolved model shortcut '{m}' to '{actual_model}' ({model_idx}/{len(model)})")
-
-            # Check if this model has already timed out
-            if actual_model in timed_out_models:
-                skip_msg = f"SKIPPING {actual_model} - previously timed out (all retries exhausted)"
-                click.echo(format_error("experiment", skip_msg), err=True)
-                logger.warning(skip_msg)
-                continue
-
-            # Create provider once per model for efficiency (especially for local models)
-            logger.info(f"Creating provider for {actual_model}...")
-            provider = get_provider(actual_model)
-            logger.info(f"Provider created for {actual_model}")
-
-            # Cache temperature support for this model (Optimization 3)
-            model_temp_support_cache[actual_model] = model_supports_temperature(actual_model)
-
-            # Determine which temperatures to use for this model
-            supports_temp = model_temp_support_cache[actual_model]
-            if supports_temp:
-                temps_to_use = temps_list
-            else:
-                # Models that don't support temperature only run once (use default temperature)
-                temps_to_use = ['default']
-                click.echo(f"Note: {actual_model} does not support temperature. Running once with default settings.")
-                logger.info(f"{actual_model} does not support temperature - will process {len(experiments)} experiment(s) x {len(prompts)} prompt(s) = {len(experiments) * len(prompts)} combinations instead of {len(experiments) * len(prompts) * len(temps_list)}")
-
-            for exp_idx, exp in enumerate(experiments, 1):
-                for temp_idx, temperature in enumerate(temps_to_use, 1):
-                    # Parse temperature parameter (once per temperature)
-                    try:
-                        # Handle 'default' temperature for models that don't support temperature
-                        if temperature == 'default':
-                            temp_float, temp_component = None, None
-                            logger.info(f"Temperature: default (model does not support temperature parameter)")
-                        else:
-                            temp_float, temp_component = parse_temperature(temperature)
-                            logger.info(f"Temperature: {temp_float if temp_float is not None else 'default'}")
-                    except ValueError as e:
-                        err_msg = str(e)
-                        click.echo(format_error("experiment", err_msg), err=True)
-                        logger.error(err_msg)
-                        sys.exit(1)
-
-                    # Check if model supports temperature (use cached value - Optimization 3)
-                    supports_temp = model_temp_support_cache[actual_model]
-                    logger.info(f"Model supports temperature: {supports_temp}")
-
-                    for prompt_file_idx, prompt_file in enumerate(prompts, 1):
-                        logger.info(f"\n--- Processing: Model {model_idx}/{len(model)}: {m}, Experiment {exp_idx}/{len(experiments)}: {exp}, Temp {temp_idx}/{len(temps_to_use)}: {temperature}, Prompt {prompt_file_idx}/{len(prompts)}: {prompt_file} ---")
-
-                        # Get master prompt from cache (Optimization 1 - already loaded upfront)
-                        master_prompt = prompts_cache[prompt_file]
-                        logger.debug(f"Using cached prompt, length: {len(master_prompt)} characters")
-
-                        # Extract prompt filename without extension for output filenames
-                        prompt_name = Path(prompt_file).stem
-
-                        # Collect all processed files and their encoding info for this combination
-                        all_processed_files = []
-                        first_timestamp = None
-
-                        # Process each format (pass format_instructions_cache for Optimization 2)
-                        for fmt in formats_to_process:
-                            job = FormatJob(
-                                key=OutputKey(actual_model, exp, prompt_name, fmt, hardness_code_for(format_hardness)),
-                                master_prompt=master_prompt,
-                                temp_tag=temperature_tag(supports_temp, temp_component),
-                                provider=provider,
-                                prompt_file_idx=prompt_file_idx,
-                                total_prompt_files=len(prompts),
-                            )
-                            result = process_format(job, run_context)
-
-                            if result.timed_out:
-                                timed_out_models.add(actual_model)
-                                timeout_secs = get_model_timeout(actual_model)
-                                timeout_msg = f"TIMEOUT: {actual_model} exceeded {timeout_secs}s (all retries exhausted) - skipping remaining formats and experiments for this model"
-                                click.echo(format_error("experiment", timeout_msg), err=True)
-                                logger.error(timeout_msg)
-                                break  # Break out of format loop
-
-                            all_processed_files.extend(result.processed_files)
-                            if first_timestamp is None:
-                                first_timestamp = result.timestamp
-
-                        # If model timed out, break out of all remaining loops for this model
-                        if actual_model in timed_out_models:
-                            break
-
-                    if actual_model in timed_out_models:
-                        break
-
-                if actual_model in timed_out_models:
-                    break
-
-                # Write experiment log using first format's timestamp (only if we have results)
-                if first_timestamp:
-                    log_filename = f"{first_timestamp}-{exp}.log"
-                    log_path = Path("results") / log_filename
-
-                    logger.debug(f"Writing experiment log to {log_path}")
-                    with open(log_path, 'w', encoding='utf-8') as f:
-                        f.write(f"Experiment Log\n")
-                        f.write(f"==============\n\n")
-                        f.write(f"Timestamp: {first_timestamp}\n")
-                        f.write(f"Experiment: {exp}\n")
-                        f.write(f"Model: {actual_model}\n")
-                        f.write(f"Prompt: {prompt_file}\n")
-                        f.write(f"Format(s): {', '.join(formats_to_process)}\n")
-                        f.write(f"Temperature: {temperature if temperature else 'default'}\n")
-                        f.write(f"Iterations: {iterations}\n\n")
-
-                        files_with_translations = [filename for filename, has_non_ascii in all_processed_files if has_non_ascii]
-
-                        if files_with_translations:
-                            f.write(f"Files Requiring UTF-8 Encoding (Non-ASCII Characters):\n")
-                            f.write(f"-----------------------------------------------------\n")
-                            for filename in files_with_translations:
-                                f.write(f"  - {filename}\n")
-                        else:
-                            f.write(f"No files required UTF-8 encoding (all outputs contained only ASCII characters).\n")
-
-                        f.write(f"\nTotal Files Generated: {len(all_processed_files)}\n")
-                        f.write(f"Files with Non-ASCII Characters: {len(files_with_translations)}\n")
-
-                    click.echo(f"Experiment log saved: {log_path}")
-                    logger.info(f"Completed: {exp} ({actual_model}). Generated {len(all_processed_files)} files.")
-
-        # Save configuration for next run
-        save_run_config(RunSettings(model, format_type, prompts, experiments, iterations, temperatures,
-                                    batch_file, debug, format_hardness))
-
-        # Display final summary including timeout information
-        click.echo("\n" + "=" * 80)
-        logger.info("=" * 80)
-
-        if timed_out_models:
-            timeout_summary = f"\n!!! EXPERIMENT COMPLETED WITH TIMEOUTS !!!\n\nModels that timed out (all retries exhausted) and were skipped:\n"
-            for timed_out_model in sorted(timed_out_models):
-                timeout_summary += f"  - {timed_out_model}\n"
-            timeout_summary += "\nThese models were not processed for remaining experiments."
-            click.echo(format_error("experiment", timeout_summary), err=True)
-            logger.error(timeout_summary)
-        else:
-            logger.info("EXPERIMENT BATCH COMPLETED SUCCESSFULLY")
-            click.echo("EXPERIMENT BATCH COMPLETED SUCCESSFULLY")
-
-        click.echo("=" * 80)
-        logger.info("=" * 80)
-
+        run_batch(settings, resume_mode)
     except KeyboardInterrupt:
         logger.warning("Experiment interrupted by user")
         click.echo(format_error("experiment", "Experiment cancelled by user"), err=True)
