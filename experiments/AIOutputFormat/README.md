@@ -4,12 +4,12 @@ A system for running prompts through LLMs in batch mode and generating outputs i
 
 ## Installation
 
-1. Ensure Python 3.9+ is installed
-2. Install dependencies:
+1. Ensure Python 3.10+ is installed (required by the `anthropic`, `openai`, `click` and `python-dotenv` releases in use)
+2. Install dependencies into the repository's virtual environment (`AI_Experiments/.venv`) from the repository root:
    ```bash
-   pip install click plotly pyyaml python-dotenv openai anthropic flask
+   .venv/Scripts/python -m pip install -r requirements.txt
    ```
-   `flask` is needed only for the web front-ends (`experiment_server.py`, `summarize_server.py`).
+   `requirements.txt` is the single list of dependencies. `flask` is needed only for the web front-ends (`experiment_server.py`, `summarize_server.py`).
 3. For local models, install and run Ollama: https://ollama.ai
 
 ## Configuration

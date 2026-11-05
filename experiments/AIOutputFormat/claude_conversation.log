@@ -326,3 +326,9 @@ CLAUDE: Found 1,540 Haiku 4.5 result files (kept), no results for the retired so
 CLAUDE: (CodeScene instructions) CodeScene docs do not say which file/location it detects. User chose to extend experiments/AIOutputFormat/CLAUDE.md (in scope) over a repo-root file. Rewrote its CodeScene section per writing-for-agents: ordered three-step Code Health gate (review changed files; refactor until no new findings and score >= pre-change, target 10.0; stage exactly the commit files and run pre_commit_code_health_safeguard) with the completion criterion quality_gates == passed. Removed the sentence that only restated the global CLAUDE.md.
 
 ---
+
+USER: Add the missing packages to requirements.txt
+
+CLAUDE: Scanned all AIOutputFormat imports: plotly and python-dotenv were missing; openai and anthropic are imported via importlib (invisible to a static scan) and were missing too. Added plotly>=6.0, python-dotenv>=1.0, openai>=3.46, anthropic>=2.6 (SDK floors = versions verified today), with a comment. pip dry-run: resolves, nothing new to install. README now installs from requirements.txt and states Python 3.10+ (Requires-Python of anthropic/openai/click/python-dotenv), replacing the stale 3.9+ and the duplicate package list.
+
+---
