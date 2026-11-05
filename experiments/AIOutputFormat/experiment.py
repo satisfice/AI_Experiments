@@ -7,7 +7,8 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import List, Dict, Optional, Tuple
+from dataclasses import dataclass, field
+from typing import Any, Callable, List, Dict, Optional, Tuple
 
 from providers import generate, get_provider, reinitialize_ollama_model, invoke_ollama
 from ollama_service import ensure_ollama_running
@@ -21,9 +22,67 @@ LAST_RUN_FILE = Path(".experiment_last_run.json")
 MAX_GENERATION_RETRIES = 3  # Number of retries after initial attempt on timeout
 
 
-def find_completed_iterations(model_name: str, experiment: str, prompt_name: str, format_type: str, hardness_code: str = 'fs', temp_filter: Optional[str] = None) -> dict:
+def hardness_code_for(format_hardness: str) -> str:
+    """Filename code for a format hardness: 'fs' (soft) or 'fh' (hard)."""
+    return 'fs' if format_hardness == 'soft' else 'fh'
+
+
+@dataclass(frozen=True)
+class OutputKey:
+    """The filename identity of a series of output files, minus timestamp, temperature and iteration.
+
+    Files are named TIMESTAMP-EXPERIMENT-PROMPT-HARDNESS-MODEL-tNN-II.EXT.
     """
-    Scan results folder to find which iterations exist for this (model, experiment, prompt, format, hardness, temperature).
+    model: str           # resolved (full) model name; sanitized when used in a filename
+    experiment: str
+    prompt_name: str     # prompt file name without extension
+    format_type: str
+    hardness_code: str   # 'fs' or 'fh'
+
+
+@dataclass
+class FormatJob:
+    """One unit of work for process_format: all iterations of one OutputKey at one temperature."""
+    key: OutputKey
+    master_prompt: str
+    temp_tag: str                # filename temperature component, e.g. 't08' or 'txx'
+    provider: Any = None         # provider callable from providers.get_provider
+    prompt_file_idx: Optional[int] = None    # position of this prompt file on the command line
+    total_prompt_files: Optional[int] = None
+
+
+@dataclass
+class RunContext:
+    """Run-wide settings that every FormatJob shares."""
+    iterations: int
+    format_hardness: str = 'soft'
+    batch_file: Optional[str] = None
+    resume_mode: bool = False
+    format_instructions: Dict[str, str] = field(default_factory=dict)  # cache: format -> instruction
+
+
+@dataclass
+class RunSettings:
+    """The experiment parameters saved to .experiment_last_run.json for the next run."""
+    models: Tuple[str, ...]
+    formats: List[str]
+    prompts: Tuple[str, ...]
+    experiments: Tuple[str, ...]
+    iterations: int
+    temperatures: Tuple[str, ...]
+    batch_file: Optional[str]
+    debug: bool
+    format_hardness: str
+
+
+def temperature_tag(supports_temp: bool, temp_component: Optional[str]) -> str:
+    """Filename temperature component: 't' + 2 digits, or 'txx' when no temperature applies."""
+    return f"t{temp_component}" if (supports_temp and temp_component is not None) else "txx"
+
+
+def find_completed_iterations(key: OutputKey, temp_filter: Optional[str] = None) -> dict:
+    """
+    Scan results folder to find which iterations exist for this output key and temperature.
     Returns dict: {iteration_num: (filepath, timestamp), ...}
     Used to detect incomplete experiments and support resuming.
 
@@ -36,12 +95,13 @@ def find_completed_iterations(model_name: str, experiment: str, prompt_name: str
     if not results_dir.exists():
         return completed
 
-    ext = FORMAT_EXTENSIONS.get(format_type, format_type)
-    model_name = sanitize_model_name(model_name)
+    ext = FORMAT_EXTENSIONS.get(key.format_type, key.format_type)
+    model_name = sanitize_model_name(key.model)
     temp_glob = temp_filter if temp_filter is not None else "*"
 
     # Search for files matching pattern: TIMESTAMP-EXPERIMENT-PROMPT-HARDNESS-MODEL-tNN-NN.FORMAT
-    for filepath in results_dir.glob(f"*-{experiment}-{prompt_name}-{hardness_code}-{model_name}-{temp_glob}-*.{ext}"):
+    pattern = f"*-{key.experiment}-{key.prompt_name}-{key.hardness_code}-{model_name}-{temp_glob}-*.{ext}"
+    for filepath in results_dir.glob(pattern):
         try:
             stem = filepath.stem
             parts = stem.split('-')
@@ -56,18 +116,22 @@ def find_completed_iterations(model_name: str, experiment: str, prompt_name: str
     return completed
 
 
-def save_run_config(model, format_type, prompts, experiments, iterations, temperatures, batch_file, debug, format_hardness):
-    """Save experiment configuration to file for quick re-run."""
+def save_run_config(settings: RunSettings):
+    """Save experiment configuration to file for quick re-run.
+
+    Key names ('model', 'format_type') are kept for compatibility with existing
+    files and with experiment_server.py, which reads this file.
+    """
     config = {
-        "model": list(model) if model else [],
-        "format_type": list(format_type) if format_type else [],
-        "prompts": list(prompts) if prompts else [],
-        "experiments": list(experiments) if experiments else [],
-        "iterations": iterations,
-        "temperatures": list(temperatures) if temperatures else [],
-        "batch_file": batch_file,
-        "debug": debug,
-        "format_hardness": format_hardness,
+        "model": list(settings.models or []),
+        "format_type": list(settings.formats or []),
+        "prompts": list(settings.prompts or []),
+        "experiments": list(settings.experiments or []),
+        "iterations": settings.iterations,
+        "temperatures": list(settings.temperatures or []),
+        "batch_file": settings.batch_file,
+        "debug": settings.debug,
+        "format_hardness": settings.format_hardness,
         "timestamp": datetime.now().isoformat()
     }
     try:
@@ -253,21 +317,14 @@ def present_model_access_report(access_times: Dict[str, Optional[float]], assume
     return confirm_or_assume("Continue with experiment?", assume_yes)
 
 
-def generate_filename(timestamp: str, prompt_name: str, experiment: str, model: str, index: int, format_type: str, temp_component: str = None, supports_temp: bool = True, hardness_code: str = 'fs') -> str:
+def generate_filename(timestamp: str, key: OutputKey, temp_tag: str, index: int) -> str:
     """
     Generate output filename: YYYYMMDDHHMMSS-experimentname-promptname-hardnessf-modelname-tNN-nn.ext
-    where hardnessf is 'fs' (soft) or 'fh' (hard), and NN is temperature (two digits or "xx").
+    where hardnessf is 'fs' (soft) or 'fh' (hard), and tNN is temp_tag (two digits or "xx").
     """
-    ext = FORMAT_EXTENSIONS[format_type]
-    sanitized_model = sanitize_model_name(model)
-    index_str = f"{index:02d}"
-
-    if supports_temp and temp_component is not None:
-        temp_str = f"-t{temp_component}"
-    else:
-        temp_str = "-txx"
-
-    return f"{timestamp}-{experiment}-{prompt_name}-{hardness_code}-{sanitized_model}{temp_str}-{index_str}.{ext}"
+    ext = FORMAT_EXTENSIONS[key.format_type]
+    sanitized_model = sanitize_model_name(key.model)
+    return f"{timestamp}-{key.experiment}-{key.prompt_name}-{key.hardness_code}-{sanitized_model}-{temp_tag}-{index:02d}.{ext}"
 
 
 def get_first_iteration_timestamp() -> str:
@@ -285,27 +342,29 @@ def get_model_help():
     return f"Model shortcut or full name (configured: {', '.join(sorted(shortcuts))})"
 
 
-def process_format(actual_model, format_type, master_prompt, experiment, prompt_name, iterations, temperature, batch_file, temp_float, temp_component, supports_temp, format_hardness='soft', provider=None, prompt_file_idx=None, total_prompt_files=None, format_instructions_cache=None, resume_mode=False):
+def process_format(job: FormatJob, run: RunContext):
     """
     Process a single format: append format instruction and generate output files.
     Returns tuple: (processed_files, timestamp) for successful processing
                    or (processed_files, timestamp, timeout_info) if timeout occurs
     where timeout_info = {"timed_out": True, "model": model_name}
 
-    If provider is provided, uses it for all generations. Otherwise creates new provider
+    If job.provider is set, uses it for all generations. Otherwise creates new provider
     for each call (less efficient for local models).
-    prompt_file_idx and total_prompt_files indicate which command-line prompt file this is.
-    format_instructions_cache: Optional pre-computed format instructions (performance optimization)
+    job.prompt_file_idx and job.total_prompt_files indicate which command-line prompt file this is.
+    run.format_instructions: pre-computed format instructions (performance optimization)
     """
+    actual_model = job.key.model
+    format_type = job.key.format_type
+    iterations = run.iterations
+    prompt_file_idx, total_prompt_files = job.prompt_file_idx, job.total_prompt_files
     logger.info(f"Starting format processing - Format: {format_type}, Model: {actual_model}, Iterations: {iterations}")
 
     # Check for completed iterations if resuming
     completed_iterations = {}
     skip_iterations_msg = None
-    hardness_code = 'fs' if format_hardness == 'soft' else 'fh'
-    if resume_mode:
-        temp_filter = f"t{temp_component}" if (supports_temp and temp_component is not None) else "txx"
-        completed_iterations = find_completed_iterations(actual_model, experiment, prompt_name, format_type, hardness_code=hardness_code, temp_filter=temp_filter)
+    if run.resume_mode:
+        completed_iterations = find_completed_iterations(job.key, temp_filter=job.temp_tag)
         if completed_iterations:
             max_completed = max(completed_iterations.keys())
             # Preserve the original timestamp from the first completed iteration
@@ -322,20 +381,20 @@ def process_format(actual_model, format_type, master_prompt, experiment, prompt_
         timestamp = get_first_iteration_timestamp()
 
     # Get format instruction (use cache if provided, otherwise compute)
-    if format_instructions_cache and format_type in format_instructions_cache:
-        format_instruction = format_instructions_cache[format_type]
+    if format_type in run.format_instructions:
+        format_instruction = run.format_instructions[format_type]
     else:
-        format_instruction = get_format_instruction(format_type, format_hardness)
+        format_instruction = get_format_instruction(format_type, run.format_hardness)
     logger.debug(f"Format instruction: {format_instruction}")
 
     # Append format instruction to prompt
-    formatted_prompt = master_prompt + "\n\n" + format_instruction
+    formatted_prompt = job.master_prompt + "\n\n" + format_instruction
 
     # Determine if batch processing
     prompts = [formatted_prompt]
-    if batch_file:
-        logger.info(f"Loading batch file: {batch_file}")
-        with open(batch_file, 'r') as f:
+    if run.batch_file:
+        logger.info(f"Loading batch file: {run.batch_file}")
+        with open(run.batch_file, 'r') as f:
             batch_prompts = [line.rstrip('\n') for line in f if line.strip()]
         # Append format instruction to each batch prompt
         batch_prompts = [p + "\n\n" + format_instruction for p in batch_prompts]
@@ -349,7 +408,7 @@ def process_format(actual_model, format_type, master_prompt, experiment, prompt_
         # Run iterations for this prompt
         for iteration in range(1, iterations + 1):
             # Skip if already completed (in resume mode)
-            if resume_mode and iteration in completed_iterations:
+            if run.resume_mode and iteration in completed_iterations:
                 continue
 
             # Build message with command-line prompt file info if available
@@ -377,7 +436,7 @@ def process_format(actual_model, format_type, master_prompt, experiment, prompt_
             for attempt in range(1, MAX_GENERATION_RETRIES + 2):
                 try:
                     logger.debug(f"Calling generate() for {actual_model} (attempt {attempt}/{MAX_GENERATION_RETRIES + 1})")
-                    output, response_complete, incomplete_reason = generate(actual_model, prompt, provider=provider)
+                    output, response_complete, incomplete_reason = generate(actual_model, prompt, provider=job.provider)
                     gen_error = None
                     timed_out = False
                     break  # Success
@@ -421,9 +480,7 @@ def process_format(actual_model, format_type, master_prompt, experiment, prompt_
 
             logger.debug(f"Generated output, length: {len(output)} characters")
 
-            # Generate filename with hardness code
-            hardness_code = 'fs' if format_hardness == 'soft' else 'fh'
-            filename = generate_filename(timestamp, prompt_name, experiment, actual_model, iteration, format_type, temp_component, supports_temp, hardness_code=hardness_code)
+            filename = generate_filename(timestamp, job.key, job.temp_tag, iteration)
 
             # Write to file in results folder
             output_path = Path("results") / filename
@@ -780,9 +837,9 @@ def main(model, format_type, prompts, experiments, iterations, temperatures, bat
             for exp in experiments:
                 for prompt_file in prompts:
                     prompt_name = Path(prompt_file).stem
-                    hardness_code = 'fs' if format_hardness == 'soft' else 'fh'
                     for fmt in format_type:
-                        completed = find_completed_iterations(actual_model, exp, prompt_name, fmt, hardness_code=hardness_code)
+                        key = OutputKey(actual_model, exp, prompt_name, fmt, hardness_code_for(format_hardness))
+                        completed = find_completed_iterations(key)
                         if completed and max(completed.keys()) < iterations:
                             incomplete_combos.append(
                                 (m, exp, prompt_file, fmt, max(completed.keys()))
@@ -829,6 +886,9 @@ def main(model, format_type, prompts, experiments, iterations, temperatures, bat
         for fmt in formats_to_process:
             format_instructions_cache[fmt] = get_format_instruction(fmt, format_hardness)
         logger.info(f"Cached {len(format_instructions_cache)} format instruction(s)")
+
+        run_context = RunContext(iterations=iterations, format_hardness=format_hardness, batch_file=batch_file,
+                                 resume_mode=resume_mode, format_instructions=format_instructions_cache)
 
         # Optimization 3: Cache model temperature support (check once per model)
         logger.info("Pre-computing model temperature support...")
@@ -902,7 +962,15 @@ def main(model, format_type, prompts, experiments, iterations, temperatures, bat
 
                         # Process each format (pass format_instructions_cache for Optimization 2)
                         for fmt in formats_to_process:
-                            result = process_format(actual_model, fmt, master_prompt, exp, prompt_name, iterations, temperature, batch_file, temp_float, temp_component, supports_temp, format_hardness=format_hardness, provider=provider, prompt_file_idx=prompt_file_idx, total_prompt_files=len(prompts), format_instructions_cache=format_instructions_cache, resume_mode=resume_mode)
+                            job = FormatJob(
+                                key=OutputKey(actual_model, exp, prompt_name, fmt, hardness_code_for(format_hardness)),
+                                master_prompt=master_prompt,
+                                temp_tag=temperature_tag(supports_temp, temp_component),
+                                provider=provider,
+                                prompt_file_idx=prompt_file_idx,
+                                total_prompt_files=len(prompts),
+                            )
+                            result = process_format(job, run_context)
 
                             # Check if result indicates a timeout
                             if len(result) == 3 and isinstance(result[2], dict) and result[2].get("timed_out"):
@@ -962,7 +1030,8 @@ def main(model, format_type, prompts, experiments, iterations, temperatures, bat
                     logger.info(f"Completed: {exp} ({actual_model}). Generated {len(all_processed_files)} files.")
 
         # Save configuration for next run
-        save_run_config(model, format_type, prompts, experiments, iterations, temperatures, batch_file, debug, format_hardness)
+        save_run_config(RunSettings(model, format_type, prompts, experiments, iterations, temperatures,
+                                    batch_file, debug, format_hardness))
 
         # Display final summary including timeout information
         click.echo("\n" + "=" * 80)

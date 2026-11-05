@@ -139,7 +139,26 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         text = text.replace("\\", "/").replace(str(Path.cwd()).replace("\\", "/"), "<TMP>")
         for pattern, replacement in VOLATILE_PATTERNS:
             text = pattern.sub(replacement, text)
-        return text.splitlines()
+        return ExperimentCharacterizationTest.collapse_tracebacks(text.splitlines())
+
+    @staticmethod
+    def collapse_tracebacks(lines):
+        """Keep a traceback's header and final exception line; drop the frames.
+
+        Frame lines carry source line numbers and code, which change whenever
+        code is moved -- not an observable behaviour change.
+        """
+        kept, in_traceback = [], False
+        for line in lines:
+            if line.startswith("Traceback (most recent call last):"):
+                in_traceback = True
+                kept.append(line)
+            elif in_traceback and (line.startswith(" ") or not line.strip()):
+                continue
+            else:
+                in_traceback = False
+                kept.append(line)
+        return kept
 
     def assert_snapshot(self, name, outputs):
         state = self.observed_state(outputs)
