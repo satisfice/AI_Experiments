@@ -1,0 +1,107 @@
+{
+  "console": [
+    [
+      "exit=0",
+      "",
+      "======================================================================",
+      "SANITY CHECK: Testing selected model access times",
+      "======================================================================",
+      "",
+      "Ollama models selected (llama318b); checking the Ollama server...",
+      "",
+      "All selected models are available.",
+      "",
+      "",
+      "Processing prompt file 1/1, iteration 1/2, format json...",
+      "Saved: results/20260101000001-e1-p1-fs-llama318b-t01-01.json",
+      "Processing prompt file 1/1, iteration 2/2, format json...",
+      "Saved: results/20260101000001-e1-p1-fs-llama318b-t01-02.json",
+      "Experiment log saved: results/20260101000001-e1.log",
+      "",
+      "================================================================================",
+      "EXPERIMENT BATCH COMPLETED SUCCESSFULLY",
+      "================================================================================"
+    ],
+    [
+      "exit=0",
+      "",
+      "======================================================================",
+      "SANITY CHECK: Testing selected model access times",
+      "======================================================================",
+      "",
+      "Ollama models selected (llama318b); checking the Ollama server...",
+      "",
+      "All selected models are available.",
+      "",
+      "",
+      "Processing prompt file 1/1, iteration 1/1, format json...",
+      "Saved: results/20260101000002-e1-p1-fs-llama318b-t08-01.json",
+      "Experiment log saved: results/20260101000002-e1.log",
+      "",
+      "================================================================================",
+      "EXPERIMENT BATCH COMPLETED SUCCESSFULLY",
+      "================================================================================"
+    ],
+    [
+      "exit=0",
+      "",
+      "======================================================================",
+      "SANITY CHECK: Testing selected model access times",
+      "======================================================================",
+      "",
+      "Ollama models selected (llama318b); checking the Ollama server...",
+      "",
+      "All selected models are available.",
+      "",
+      "",
+      "",
+      "Found 1 incomplete experiment combination(s)",
+      "  llama318b / e1 / p1 / json / t08: up to iteration 1",
+      "",
+      "Resume from where you left off? [auto-answered yes: --yes]",
+      "Resuming incomplete experiments",
+      "",
+      "Processing prompt file 1/1, iteration 2/2, format json...",
+      "Saved: results/20260101000002-e1-p1-fs-llama318b-t08-02.json",
+      "Experiment log updated: results/20260101000001-e1.log",
+      "",
+      "================================================================================",
+      "EXPERIMENT BATCH COMPLETED SUCCESSFULLY",
+      "================================================================================"
+    ]
+  ],
+  "files": {
+    "results/20260101000001-e1-p1-fs-llama318b-t01-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.1\ncafé",
+    "results/20260101000001-e1-p1-fs-llama318b-t01-02.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.1\ncafé",
+    "results/20260101000001-e1.log": "Experiment Log\n==============\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: llama3.1:8b\nPrompt(s): p1.prompt\nFormat(s): json\nTemperature(s): 01\nIterations: 2\n\nFiles generated per combination (this run):\n  temperature 01, prompt p1.prompt: 2\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000001-e1-p1-fs-llama318b-t01-01.json\n  - 20260101000001-e1-p1-fs-llama318b-t01-02.json\n\nTotal Files Generated: 2\nFiles with Non-ASCII Characters: 2\n\n\nExperiment Log (later run: resume or re-run)\n=============================================\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: llama3.1:8b\nPrompt(s): p1.prompt\nFormat(s): json\nTemperature(s): 01, 08\nIterations: 2\n\nFiles generated per combination (this run):\n  temperature 01, prompt p1.prompt: 0\n  temperature 08, prompt p1.prompt: 1\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000002-e1-p1-fs-llama318b-t08-02.json\n\nTotal Files Generated: 1\nFiles with Non-ASCII Characters: 1\n",
+    "results/20260101000002-e1-p1-fs-llama318b-t08-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.8\ncafé",
+    "results/20260101000002-e1-p1-fs-llama318b-t08-02.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.8\ncafé",
+    "results/20260101000002-e1.log": "Experiment Log\n==============\n\nTimestamp: 20260101000002\nExperiment: e1\nModel: llama3.1:8b\nPrompt(s): p1.prompt\nFormat(s): json\nTemperature(s): 08\nIterations: 1\n\nFiles generated per combination (this run):\n  temperature 08, prompt p1.prompt: 1\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000002-e1-p1-fs-llama318b-t08-01.json\n\nTotal Files Generated: 1\nFiles with Non-ASCII Characters: 1\n",
+    "results/meta/20260101000001-e1-p1-fs-llama318b-t01-01.meta.json": "{\"responseComplete\": true}",
+    "results/meta/20260101000001-e1-p1-fs-llama318b-t01-02.meta.json": "{\"responseComplete\": true}",
+    "results/meta/20260101000002-e1-p1-fs-llama318b-t08-01.meta.json": "{\"responseComplete\": true}",
+    "results/meta/20260101000002-e1-p1-fs-llama318b-t08-02.meta.json": "{\"responseComplete\": true}"
+  },
+  "last_run": {
+    "model": [
+      "llama318b"
+    ],
+    "format_type": [
+      "json"
+    ],
+    "prompts": [
+      "p1.prompt"
+    ],
+    "experiments": [
+      "e1"
+    ],
+    "iterations": 2,
+    "temperatures": [
+      "01",
+      "08"
+    ],
+    "batch_file": null,
+    "debug": false,
+    "format_hardness": "soft"
+  }
+}

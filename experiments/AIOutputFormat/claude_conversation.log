@@ -292,3 +292,9 @@ USER: Next bug, please.
 CLAUDE: Bug 1 (experiment log). Confirmed nothing reads .log files (trial_loading skips them). Real latest log named only animals_random_hard / t08 / 140 files of a 1,120-file run. Also found a resumed run reuses the timestamp and overwrote the original log. Fixed: one log per model+experiment covering all temperatures and prompt files with a per-combination count; a later run with the same timestamp appends a section. Re-recorded snapshots; verified only .log files and log console lines changed. README documents the log and that pre-fix logs undercount.
 
 ---
+
+USER: Next bug, please.
+
+CLAUDE: Bug 3 (up-front resume check ignored temperature). Wrote test_resume_check_is_per_temperature first (t01 has iterations 1-2, t08 has 1, run both at -i 2); it failed on the old code (t08 silently resumed, never reported). Fix: find_incomplete_combos checks each temperature tag the run will use (txx for models without temperature support; invalid values skipped and left to the run loop to report). Report lines now include the temperature tag. Generated files unchanged in all snapshots; only report lines differ. Code Health 10.0.
+
+---

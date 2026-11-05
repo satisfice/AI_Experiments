@@ -447,15 +447,34 @@ def validate_models_or_exit(models: tuple) -> None:
             sys.exit(1)
 
 
+def temperature_tags_for(actual_model: str, temperatures: tuple) -> List[str]:
+    """Filename temperature tags this run will use for a model ('txx' if it ignores temperature).
+
+    Invalid values are skipped here; the run loop reports them and exits.
+    """
+    if not model_supports_temperature(actual_model):
+        return ['txx']
+    tags = []
+    for temperature in (temperatures or [None]):
+        try:
+            tags.append(temperature_tag(True, parse_temperature(temperature)[1]))
+        except ValueError:
+            continue
+    return list(dict.fromkeys(tags))
+
+
 def find_incomplete_combos(settings: RunSettings) -> List[tuple]:
-    """(model, experiment, prompt_file, format, max_iteration) for every partly-done series."""
+    """(model, experiment, prompt_file, format, temp_tag, max_iteration) for every partly-done
+    series, checked separately for each temperature this run will use."""
     incomplete = []
     hardness_code = hardness_code_for(settings.format_hardness)
+    tags = {m: temperature_tags_for(resolve_model_name(m), settings.temperatures) for m in settings.models}
     for m, exp, prompt_file, fmt in product(settings.models, settings.experiments, settings.prompts, settings.formats):
         key = OutputKey(resolve_model_name(m), exp, Path(prompt_file).stem, fmt, hardness_code)
-        completed = find_completed_iterations(key)
-        if completed and max(completed.keys()) < settings.iterations:
-            incomplete.append((m, exp, prompt_file, fmt, max(completed.keys())))
+        for tag in tags[m]:
+            completed = find_completed_iterations(key, temp_filter=tag)
+            if completed and max(completed.keys()) < settings.iterations:
+                incomplete.append((m, exp, prompt_file, fmt, tag, max(completed.keys())))
     return incomplete
 
 
@@ -471,8 +490,8 @@ def decide_resume_mode(settings: RunSettings) -> bool:
         return True
 
     click.echo(f"\nFound {len(set(c[:3] for c in incomplete))} incomplete experiment combination(s)")
-    for m, exp, prompt_file, fmt, max_iter in incomplete[:3]:
-        click.echo(f"  {m} / {exp} / {Path(prompt_file).stem} / {fmt}: up to iteration {max_iter}")
+    for m, exp, prompt_file, fmt, tag, max_iter in incomplete[:3]:
+        click.echo(f"  {m} / {exp} / {Path(prompt_file).stem} / {fmt} / {tag}: up to iteration {max_iter}")
     if len(incomplete) > 3:
         click.echo(f"  ... and {len(incomplete) - 3} more")
     click.echo()

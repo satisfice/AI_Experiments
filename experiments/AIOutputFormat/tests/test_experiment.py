@@ -221,6 +221,15 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         second = self.run_cli(self.args(iterations=3))
         self.assert_snapshot("resume_incomplete_run", [first, second])
 
+    def test_resume_check_is_per_temperature(self):
+        """t01 has iterations 1-2, t08 only 1; a run of both at -i 2 must report t08 as incomplete."""
+        one_model = dict(models=(OLLAMA_MODEL,), formats=("json",), prompts=("p1.prompt",))
+        first = self.run_cli(self.args(**one_model, temps=("01",), iterations=2))
+        second = self.run_cli(self.args(**one_model, temps=("08",), iterations=1))
+        third = self.run_cli(self.args(**one_model, temps=("01", "08"), iterations=2))
+        self.assertIn("incomplete experiment combination", third, "t08 series (1 of 2 iterations) not reported")
+        self.assert_snapshot("resume_check_is_per_temperature", [first, second, third])
+
     def test_restart_flag(self):
         first = self.run_cli(self.args(iterations=1))
         second = self.run_cli(self.args(iterations=1, extra=("--yes", "--restart")))
