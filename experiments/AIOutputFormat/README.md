@@ -108,6 +108,8 @@ python experiment.py -m <model> -f <format> -p <prompt_file> -e <experiment>
 - `--format-hardness`: Format prompt hardness -- `soft` (brief) or `hard` (detailed)
 - `-y, --yes`: Non-interactive mode. Auto-answers yes to "Continue with experiment?" (shown when a model is unreachable) and "Resume from where you left off?", and uses the model default temperature if no `-t` is given. Other missing parameters are still prompted for, so supply them all on the command line. Used by `experiment_server.py`.
 
+- `--start-ollama / --no-start-ollama`: If any selected model runs on Ollama and the Ollama server isn't answering at `http://localhost:11434`, start `ollama serve` in the background before the model access check (default: start). See `ollama_service.py`.
+
 Any parameter left off the command line is prompted for interactively, offering the previous run's value (saved in `.experiment_last_run.json`) as a default.
 
 **Resuming interrupted experiments:**
@@ -160,6 +162,24 @@ Then open http://127.0.0.1:5001 in a browser.
 - Only one experiment runs at a time. Output is buffered on the server, so closing and reopening the page reattaches to a run in progress. Stopping the server (Ctrl+C) also terminates a running experiment.
 
 Experiment names are restricted to letters, digits, and underscore, because `-` separates fields in output filenames.
+
+### ollama_service.py
+
+Checks that the local Ollama server is running and starts `ollama serve` if it isn't. `experiment.py` calls it automatically when an Ollama model is selected (so the web runner gets it too); it can also be run by hand.
+
+```bash
+python ollama_service.py [--url URL] [--wait SECONDS]
+```
+
+**Parameters:**
+
+- `-h, --help`: Show help
+- `--url`: Ollama base URL (default `http://localhost:11434`)
+- `--wait`: Seconds to wait for Ollama to become ready after starting it (default 30)
+
+Exit code 0 if Ollama is running (or was started), 1 otherwise.
+
+`ollama` is looked up on PATH, then at `%LOCALAPPDATA%\Programs\Ollama\ollama.exe`. The started server is detached with no window and is **left running** after the experiment ends (Ollama unloads idle models on its own); stop it from Task Manager or with `taskkill /IM ollama.exe /F`. Its output is appended to `ollama_serve.log` in the project folder.
 
 ### summarize.py
 
@@ -355,6 +375,7 @@ Example:
 - `item_cleanup.py`: Format-agnostic item cleanup transforms (strip punctuation/bullets/numbers/quotes, lowercase)
 - `generate_report.py`: Generates interactive HTML reports using Plotly with dual-column comparison mode
 - `color_picker.py`: Interactive terminal tool for assigning and randomizing model colors in `models.json`
+- `ollama_service.py`: Detects whether the local Ollama server is up and starts `ollama serve` (detached) if not
 - `providers.py`: Direct API providers for Ollama (HTTP), OpenAI (SDK), and Anthropic (SDK)
 - `config.py`: Configuration loading from `models.json` and `formats.json`, shared utilities
 - `utils.py`: Shared utility functions (error formatting, stderr output)

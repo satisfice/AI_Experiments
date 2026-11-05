@@ -262,3 +262,9 @@ USER: Running .\experiment_server.py in PowerShell fails: ModuleNotFoundError: N
 CLAUDE: py.exe launcher maps the "#!/usr/bin/env python3" shebang to py -3, i.e. the newest install (Python 3.14 in AppData), which has none of the project packages. User asked for both a clear error message and a system install; install premise was wrong (3.14 needs all deps, not just Flask), so asked again. User chose auto-relaunch: experiment_server.py now re-runs itself under the repo .venv when Flask is missing (with a loop guard and exit-code passthrough), else prints a message naming sys.executable and the fix commands. Code Health 10.0. README updated.
 
 ---
+
+USER: If ollama is not running locally, the experiment runner should start it.
+
+CLAUDE: Ollama installed but not running. User chose: in experiment.py (CLI and web), via headless "ollama serve", left running afterwards. Added ollama_service.py (detect via /api/version, find ollama on PATH or %LOCALAPPDATA%\Programs\Ollama, start detached with output to ollama_serve.log, wait up to 30s). experiment.py calls it before the access check when any selected model uses Ollama; --no-start-ollama opts out. Tested: real start (ready in 8.6s, survived parent exit), already-running detection, provider detection, opt-out. Code Health: ollama_service.py 10.0, experiment.py 3.39 -> 3.47. README updated.
+
+---

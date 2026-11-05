@@ -9,7 +9,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Dict, Optional, Tuple
 
-from providers import generate, get_provider, reinitialize_ollama_model
+from providers import generate, get_provider, reinitialize_ollama_model, invoke_ollama
+from ollama_service import ensure_ollama_running
 from config import VALID_FORMATS, FORMAT_EXTENSIONS, sanitize_model_name, resolve_model_name, get_available_models, get_format_instruction, model_supports_temperature, parse_temperature, get_model_timeout
 from utils import format_error, print_error
 import json
@@ -191,6 +192,24 @@ def normalize_formats(format_type) -> List[str]:
     if 'all' in values:
         return list(VALID_FORMATS)
     return list(dict.fromkeys(values))
+
+
+def start_ollama_if_needed(models: List[str], allowed: bool) -> None:
+    """If any selected model runs on Ollama, make sure the Ollama server is up.
+
+    Starts `ollama serve` in the background when it isn't running (see
+    ollama_service.py) unless allowed is False (--no-start-ollama). Failure is
+    reported but not fatal: the access check that follows flags those models.
+    """
+    ollama_models = [m for m in models if get_provider(resolve_model_name(m)) is invoke_ollama]
+    if not ollama_models:
+        return
+    if not allowed:
+        click.echo(f"Ollama models selected ({', '.join(ollama_models)}); not auto-starting Ollama [--no-start-ollama]")
+        return
+    click.echo(f"Ollama models selected ({', '.join(ollama_models)}); checking the Ollama server...")
+    ensure_ollama_running(echo=click.echo)
+    click.echo()
 
 
 def present_model_access_report(access_times: Dict[str, Optional[float]], assume_yes: bool = False) -> bool:
@@ -599,7 +618,10 @@ def prompt_for_format(previous_value=None):
               help='Non-interactive: auto-answer yes to confirmations (continue despite '
                    'unavailable models, resume incomplete runs) and use default temperature '
                    'if none given. Used by experiment_server.py.')
-def main(model, format_type, prompts, experiments, iterations, temperatures, batch_file, debug, restart, format_hardness, assume_yes):
+@click.option('--start-ollama/--no-start-ollama', 'start_ollama', default=True,
+              help='If an Ollama model is selected and Ollama is not running, start "ollama serve" '
+                   'in the background (default: start). It is left running afterwards.')
+def main(model, format_type, prompts, experiments, iterations, temperatures, batch_file, debug, restart, format_hardness, assume_yes, start_ollama):
     """
     Generate LLM outputs with specified format(s), model(s), prompt(s), experiment(s), and temperature(s).
     Logs experiment details and any encoding translations required.
@@ -650,6 +672,7 @@ def main(model, format_type, prompts, experiments, iterations, temperatures, bat
     click.echo("SANITY CHECK: Testing selected model access times")
     click.echo("=" * 70 + "\n")
 
+    start_ollama_if_needed(list(model), allowed=start_ollama)
     access_times = check_model_access_times(list(model))
 
     # Present results and ask for confirmation only if there are problems
