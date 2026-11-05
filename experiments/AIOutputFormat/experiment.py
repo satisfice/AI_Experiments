@@ -342,182 +342,204 @@ def get_model_help():
     return f"Model shortcut or full name (configured: {', '.join(sorted(shortcuts))})"
 
 
-def process_format(job: FormatJob, run: RunContext):
-    """
-    Process a single format: append format instruction and generate output files.
-    Returns tuple: (processed_files, timestamp) for successful processing
-                   or (processed_files, timestamp, timeout_info) if timeout occurs
-    where timeout_info = {"timed_out": True, "model": model_name}
+@dataclass
+class FormatResult:
+    """Outcome of process_format for one FormatJob."""
+    processed_files: List[Tuple[str, bool]]  # (filename, has_non_ascii) per saved file
+    timestamp: str                           # timestamp shared by this job's output files
+    timed_out: bool = False                  # True if a generation exhausted all timeout retries
 
-    If job.provider is set, uses it for all generations. Otherwise creates new provider
-    for each call (less efficient for local models).
-    job.prompt_file_idx and job.total_prompt_files indicate which command-line prompt file this is.
-    run.format_instructions: pre-computed format instructions (performance optimization)
-    """
-    actual_model = job.key.model
-    format_type = job.key.format_type
-    iterations = run.iterations
-    prompt_file_idx, total_prompt_files = job.prompt_file_idx, job.total_prompt_files
-    logger.info(f"Starting format processing - Format: {format_type}, Model: {actual_model}, Iterations: {iterations}")
 
-    # Check for completed iterations if resuming
-    completed_iterations = {}
-    skip_iterations_msg = None
+@dataclass
+class Generation:
+    """Outcome of one generate_with_retries call."""
+    output: Optional[str] = None
+    response_complete: bool = True
+    incomplete_reason: Optional[str] = None
+    failed: bool = False       # a non-timeout error occurred (not retried)
+    timed_out: bool = False    # at least one attempt timed out
+    saved_file: Optional[Tuple[str, bool]] = None  # (filename, has_non_ascii) once written
+
+    @property
+    def retries_exhausted(self) -> bool:
+        """Timed out and never produced output: the model should be skipped."""
+        return self.timed_out and self.output is None
+
+
+def resolve_resume_state(job: FormatJob, run: RunContext) -> Tuple[Dict[int, tuple], str]:
+    """Return (completed_iterations, timestamp) for a job.
+
+    In resume mode, existing files for this key and temperature count as completed,
+    and their first timestamp is reused so the set keeps one timestamp. Otherwise
+    (or if nothing exists yet) a new timestamp is taken.
+    """
     if run.resume_mode:
-        completed_iterations = find_completed_iterations(job.key, temp_filter=job.temp_tag)
-        if completed_iterations:
-            max_completed = max(completed_iterations.keys())
-            # Preserve the original timestamp from the first completed iteration
-            first_completed_timestamp = completed_iterations[min(completed_iterations.keys())][1]
-            timestamp = first_completed_timestamp
-            if max_completed >= iterations:
-                logger.info(f"All {iterations} iterations already completed")
-                return [], timestamp
-            skip_iterations_msg = f"Skipping iterations 1-{max_completed} (already completed)"
-            logger.info(skip_iterations_msg)
+        completed = find_completed_iterations(job.key, temp_filter=job.temp_tag)
+        if completed:
+            return completed, completed[min(completed.keys())][1]
+    return {}, get_first_iteration_timestamp()
 
-    # Get timestamp for this format's first iteration (if not already set by resume)
-    if not completed_iterations:
-        timestamp = get_first_iteration_timestamp()
 
-    # Get format instruction (use cache if provided, otherwise compute)
+def format_instruction_for(format_type: str, run: RunContext) -> str:
+    """Format instruction text appended to every prompt (from the run cache if present)."""
     if format_type in run.format_instructions:
-        format_instruction = run.format_instructions[format_type]
-    else:
-        format_instruction = get_format_instruction(format_type, run.format_hardness)
+        return run.format_instructions[format_type]
+    return get_format_instruction(format_type, run.format_hardness)
+
+
+def build_prompts(job: FormatJob, run: RunContext) -> List[str]:
+    """Prompts to send: the master prompt, or each batch-file line, plus the format instruction."""
+    format_instruction = format_instruction_for(job.key.format_type, run)
     logger.debug(f"Format instruction: {format_instruction}")
+    if not run.batch_file:
+        return [job.master_prompt + "\n\n" + format_instruction]
 
-    # Append format instruction to prompt
-    formatted_prompt = job.master_prompt + "\n\n" + format_instruction
+    logger.info(f"Loading batch file: {run.batch_file}")
+    with open(run.batch_file, 'r') as f:
+        batch_prompts = [line.rstrip('\n') for line in f if line.strip()]
+    prompts = [p + "\n\n" + format_instruction for p in batch_prompts]
+    logger.info(f"Loaded {len(prompts)} prompts from batch file")
+    return prompts
 
-    # Determine if batch processing
-    prompts = [formatted_prompt]
-    if run.batch_file:
-        logger.info(f"Loading batch file: {run.batch_file}")
-        with open(run.batch_file, 'r') as f:
-            batch_prompts = [line.rstrip('\n') for line in f if line.strip()]
-        # Append format instruction to each batch prompt
-        batch_prompts = [p + "\n\n" + format_instruction for p in batch_prompts]
-        prompts = batch_prompts
-        logger.info(f"Loaded {len(prompts)} prompts from batch file")
 
-    processed_files = []
+def progress_label(job: FormatJob, prompt_idx: int, prompt_count: int) -> str:
+    """Describe which prompt is being processed, e.g. 'prompt file 1/2 (batch prompt 3/5)'."""
+    batch_part = f"{prompt_idx}/{prompt_count}" if prompt_count > 1 else None
+    if job.prompt_file_idx is None or job.total_prompt_files is None:
+        return f"prompt {batch_part}" if batch_part else "prompt"
+    label = f"prompt file {job.prompt_file_idx}/{job.total_prompt_files}"
+    return f"{label} (batch prompt {batch_part})" if batch_part else label
 
-    # Process each prompt
+
+def report(message: str, level: int = logging.INFO, err: bool = False, exc_info: bool = False) -> None:
+    """Echo a message to the console (as a formatted error if err) and log it."""
+    click.echo(format_error("experiment", message) if err else message, err=err)
+    logger.log(level, message, exc_info=exc_info)
+
+
+def _handle_timeout(model: str, prompt_idx: int, iteration: int, attempt: int) -> None:
+    """Report a timed-out attempt and, if retries remain, reinitialize the model."""
+    total_attempts = MAX_GENERATION_RETRIES + 1
+    timeout_secs = get_model_timeout(model)
+    report(f"TIMEOUT: {model} exceeded {timeout_secs}s on prompt {prompt_idx},"
+           f" iteration {iteration}, attempt {attempt}/{total_attempts}", logging.ERROR, err=True)
+    if attempt <= MAX_GENERATION_RETRIES:
+        report(f"Reinitializing {model} before retry {attempt + 1}/{total_attempts}...", logging.WARNING)
+        reinitialize_ollama_model(model)
+
+
+def generate_with_retries(job: FormatJob, prompt: str, prompt_idx: int, iteration: int) -> Generation:
+    """Call the model, retrying (after reinitializing) on timeouts only.
+
+    Ctrl-C exits the program. Any other error ends this iteration without retry.
+    """
+    model = job.key.model
+    result = Generation()
+    for attempt in range(1, MAX_GENERATION_RETRIES + 2):
+        try:
+            logger.debug(f"Calling generate() for {model} (attempt {attempt}/{MAX_GENERATION_RETRIES + 1})")
+            result.output, result.response_complete, result.incomplete_reason = generate(model, prompt, provider=job.provider)
+            result.failed = result.timed_out = False
+            return result
+        except KeyboardInterrupt:
+            logger.warning("Processing interrupted by user")
+            click.echo(format_error("experiment", "Processing cancelled by user"), err=True)
+            sys.exit(1)
+        except TimeoutError:
+            result.timed_out = True
+            _handle_timeout(model, prompt_idx, iteration, attempt)
+        except Exception as e:
+            result.failed = True
+            report(f"Error processing prompt {prompt_idx}, iteration {iteration}: {type(e).__name__}: {e}",
+                   logging.ERROR, err=True, exc_info=True)
+            return result
+    return result
+
+
+def write_meta_sidecar(filename: str, generation: Generation) -> None:
+    """Write results/meta/<stem>.meta.json recording whether the response was complete."""
+    meta_dir = Path("results") / "meta"
+    meta_dir.mkdir(exist_ok=True)
+    meta = {"responseComplete": generation.response_complete}
+    if not generation.response_complete and generation.incomplete_reason:
+        meta["incompleteReason"] = generation.incomplete_reason
+    with open(meta_dir / (Path(filename).stem + ".meta.json"), 'w', encoding='utf-8') as f:
+        json.dump(meta, f)
+
+
+def save_output(filename: str, generation: Generation) -> Optional[Tuple[str, bool]]:
+    """Write one output file plus its meta sidecar.
+
+    Returns (filename, has_non_ascii), or None if the file already exists (never overwritten).
+    """
+    output_path = Path("results") / filename
+    if output_path.exists():
+        report(f"File already exists: {output_path}", logging.ERROR, err=True)
+        return None
+
+    logger.debug(f"Writing output to {output_path}")
+    with open(output_path, 'w', encoding='utf-8') as f:  # UTF-8 handles any Unicode characters
+        f.write(generation.output)
+    write_meta_sidecar(filename, generation)
+
+    has_non_ascii = any(ord(char) > 127 for char in generation.output)
+    logger.info(f"Saved (with non-ASCII): {output_path}" if has_non_ascii else f"Saved: {output_path}")
+    click.echo(f"Saved: {output_path}")
+    return filename, has_non_ascii
+
+
+def pending_iterations(completed: Dict[int, tuple], iterations: int) -> List[int]:
+    """Iteration numbers still to generate; logs what resume mode skips."""
+    if completed:
+        max_completed = max(completed.keys())
+        if max_completed >= iterations:
+            logger.info(f"All {iterations} iterations already completed")
+            return []
+        logger.info(f"Skipping iterations 1-{max_completed} (already completed)")
+    return [i for i in range(1, iterations + 1) if i not in completed]
+
+
+def run_iteration(job: FormatJob, prompt: str, prompt_idx: int, iteration: int, timestamp: str) -> Generation:
+    """Generate one output and save it. Returns the Generation (saved_file set if written)."""
+    generation = generate_with_retries(job, prompt, prompt_idx, iteration)
+    if generation.retries_exhausted or generation.failed:
+        return generation  # nothing to save
+    logger.debug(f"Generated output, length: {len(generation.output)} characters")
+    generation.saved_file = save_output(generate_filename(timestamp, job.key, job.temp_tag, iteration), generation)
+    return generation
+
+
+def process_format(job: FormatJob, run: RunContext) -> FormatResult:
+    """
+    Process a single format: append the format instruction and generate run.iterations
+    output files per prompt, skipping iterations already completed when resuming.
+
+    Stops early, with timed_out=True, if a generation exhausts its timeout retries.
+    If job.provider is set, it is used for all generations.
+    """
+    format_type, iterations = job.key.format_type, run.iterations
+    logger.info(f"Starting format processing - Format: {format_type}, Model: {job.key.model}, Iterations: {iterations}")
+
+    completed, timestamp = resolve_resume_state(job, run)
+    pending = pending_iterations(completed, iterations)
+    if not pending:
+        return FormatResult([], timestamp)
+
+    prompts = build_prompts(job, run)
+    result = FormatResult([], timestamp)
     for prompt_idx, prompt in enumerate(prompts, 1):
-        # Run iterations for this prompt
-        for iteration in range(1, iterations + 1):
-            # Skip if already completed (in resume mode)
-            if run.resume_mode and iteration in completed_iterations:
-                continue
+        for iteration in pending:
+            report(f"Processing {progress_label(job, prompt_idx, len(prompts))}, "
+                   f"iteration {iteration}/{iterations}, format {format_type}...")
+            generation = run_iteration(job, prompt, prompt_idx, iteration, timestamp)
+            if generation.retries_exhausted:
+                result.timed_out = True
+                return result
+            if generation.saved_file:
+                result.processed_files.append(generation.saved_file)
 
-            # Build message with command-line prompt file info if available
-            if prompt_file_idx is not None and total_prompt_files is not None:
-                prompt_part = f"prompt file {prompt_file_idx}/{total_prompt_files}"
-                if len(prompts) > 1:
-                    prompt_part += f" (batch prompt {prompt_idx}/{len(prompts)})"
-            else:
-                if len(prompts) > 1:
-                    prompt_part = f"prompt {prompt_idx}/{len(prompts)}"
-                else:
-                    prompt_part = "prompt"
-
-            msg = f"Processing {prompt_part}, iteration {iteration}/{iterations}, format {format_type}..."
-            click.echo(msg)
-            logger.info(msg)
-
-            timeout_secs = get_model_timeout(actual_model)
-            gen_error = None
-            timed_out = False
-            output = None
-            response_complete = True
-            incomplete_reason = None
-
-            for attempt in range(1, MAX_GENERATION_RETRIES + 2):
-                try:
-                    logger.debug(f"Calling generate() for {actual_model} (attempt {attempt}/{MAX_GENERATION_RETRIES + 1})")
-                    output, response_complete, incomplete_reason = generate(actual_model, prompt, provider=job.provider)
-                    gen_error = None
-                    timed_out = False
-                    break  # Success
-                except KeyboardInterrupt:
-                    logger.warning("Processing interrupted by user")
-                    click.echo(format_error("experiment", "Processing cancelled by user"), err=True)
-                    sys.exit(1)
-                except TimeoutError:
-                    timed_out = True
-                    timeout_msg = (
-                        f"TIMEOUT: {actual_model} exceeded {timeout_secs}s on prompt {prompt_idx},"
-                        f" iteration {iteration}, attempt {attempt}/{MAX_GENERATION_RETRIES + 1}"
-                    )
-                    click.echo(format_error("experiment", timeout_msg), err=True)
-                    logger.error(timeout_msg)
-                    if attempt <= MAX_GENERATION_RETRIES:
-                        reinit_msg = (
-                            f"Reinitializing {actual_model} before retry"
-                            f" {attempt + 1}/{MAX_GENERATION_RETRIES + 1}..."
-                        )
-                        click.echo(reinit_msg)
-                        logger.warning(reinit_msg)
-                        try:
-                            reinitialize_ollama_model(actual_model)
-                        except KeyboardInterrupt:
-                            # User pressed Ctrl-C during reinitialize; propagate immediately
-                            raise
-                except Exception as e:
-                    gen_error = e
-                    err_msg = f"Error processing prompt {prompt_idx}, iteration {iteration}: {type(e).__name__}: {e}"
-                    click.echo(format_error("experiment", err_msg), err=True)
-                    logger.error(err_msg, exc_info=True)
-                    break  # Non-timeout errors are not retried
-
-            if timed_out and output is None:
-                # All retry attempts exhausted
-                return processed_files, timestamp, {"timed_out": True, "model": actual_model}
-
-            if gen_error is not None:
-                continue  # Skip file save; move on to next iteration
-
-            logger.debug(f"Generated output, length: {len(output)} characters")
-
-            filename = generate_filename(timestamp, job.key, job.temp_tag, iteration)
-
-            # Write to file in results folder
-            output_path = Path("results") / filename
-
-            # Check if file already exists
-            if output_path.exists():
-                err_msg = f"File already exists: {output_path}"
-                click.echo(format_error("experiment", err_msg), err=True)
-                logger.error(err_msg)
-                continue
-
-            # Write with UTF-8 encoding to handle any Unicode characters
-            logger.debug(f"Writing output to {output_path}")
-            with open(output_path, 'w', encoding='utf-8') as f:
-                f.write(output)
-
-            # Write completion metadata sidecar
-            meta_dir = Path("results") / "meta"
-            meta_dir.mkdir(exist_ok=True)
-            meta = {"responseComplete": response_complete}
-            if not response_complete and incomplete_reason:
-                meta["incompleteReason"] = incomplete_reason
-            with open(meta_dir / (Path(filename).stem + ".meta.json"), 'w', encoding='utf-8') as f:
-                json.dump(meta, f)
-
-            # Check if output contains non-ASCII characters
-            has_non_ascii = any(ord(char) > 127 for char in output)
-            processed_files.append((filename, has_non_ascii))
-
-            if has_non_ascii:
-                logger.info(f"Saved (with non-ASCII): {output_path}")
-            else:
-                logger.info(f"Saved: {output_path}")
-            click.echo(f"Saved: {output_path}")
-
-    logger.info(f"Format {format_type} processing complete. Processed {len(processed_files)} files.")
-    return processed_files, timestamp
+    logger.info(f"Format {format_type} processing complete. Processed {len(result.processed_files)} files.")
+    return result
 
 
 def prompt_for_multiple(prompt_text, is_path=False, validate_fn=None, previous_value=None):
@@ -972,8 +994,7 @@ def main(model, format_type, prompts, experiments, iterations, temperatures, bat
                             )
                             result = process_format(job, run_context)
 
-                            # Check if result indicates a timeout
-                            if len(result) == 3 and isinstance(result[2], dict) and result[2].get("timed_out"):
+                            if result.timed_out:
                                 timed_out_models.add(actual_model)
                                 timeout_secs = get_model_timeout(actual_model)
                                 timeout_msg = f"TIMEOUT: {actual_model} exceeded {timeout_secs}s (all retries exhausted) - skipping remaining formats and experiments for this model"
@@ -981,10 +1002,9 @@ def main(model, format_type, prompts, experiments, iterations, temperatures, bat
                                 logger.error(timeout_msg)
                                 break  # Break out of format loop
 
-                            processed_files, timestamp = result[0], result[1]
-                            all_processed_files.extend(processed_files)
+                            all_processed_files.extend(result.processed_files)
                             if first_timestamp is None:
-                                first_timestamp = timestamp
+                                first_timestamp = result.timestamp
 
                         # If model timed out, break out of all remaining loops for this model
                         if actual_model in timed_out_models:
