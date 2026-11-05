@@ -4,7 +4,15 @@ This file is guidance for Claude only. It does not overlap with README.md (consu
 
 ## CodeScene
 
-This folder's code is tracked in CodeScene as project **AI_Experiments**. The global CLAUDE.md already mandates the Code Health MCP workflow (select project, review, refactor, re-check) for every project — this is just the project identity for this folder, so `select_codescene_project` doesn't need to be asked about here.
+This folder's code is CodeScene project **AI_Experiments**; select it without asking.
+
+Every code change passes the Code Health gate, in order:
+
+1. After editing, run `code_health_review` on each changed source file.
+2. Where Code Health dropped, refactor until the review shows no new findings, then confirm with `code_health_score` that each score is at or above its pre-change value (target 10.0).
+3. Before each commit that includes code, stage exactly the files being committed and run `pre_commit_code_health_safeguard` on the repository root (`AI_Experiments`).
+
+The gate is passed when the safeguard's `quality_gates` reads `passed` for those staged files; commit only then.
 
 ## Agent skills
 

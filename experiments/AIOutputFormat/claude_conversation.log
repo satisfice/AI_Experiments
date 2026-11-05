@@ -322,3 +322,7 @@ USER: Update models.json to the current Claude models. Then create the CodeScene
 CLAUDE: Found 1,540 Haiku 4.5 result files (kept), no results for the retired sonnet35/invalid opus entries (removed), and that the 5.5 models would crash providers.py (thinking block first). User chose: keep haiku + add haiku55/sonnet55/opus55; explicit effort low for all three 5.5 models; max_tokens 16,000. Added per-model "effort" in models.json, config.find_model_entry/get_model_effort (shared lookup also used by get_model_color/get_model_timeout; identical results for 12 identifiers; config.py 6.34 -> 7.84), providers sends output_config.effort and joins only text blocks, meta sidecar records effort. Server-side fallbacks deliberately not enabled (would mislabel data). Verified with a fake client; no ANTHROPIC_API_KEY available for a real call. Test snapshots re-recorded (only the Available models list changed).
 
 ---
+
+CLAUDE: (CodeScene instructions) CodeScene docs do not say which file/location it detects. User chose to extend experiments/AIOutputFormat/CLAUDE.md (in scope) over a repo-root file. Rewrote its CodeScene section per writing-for-agents: ordered three-step Code Health gate (review changed files; refactor until no new findings and score >= pre-change, target 10.0; stage exactly the commit files and run pre_commit_code_health_safeguard) with the completion criterion quality_gates == passed. Removed the sentence that only restated the global CLAUDE.md.
+
+---
