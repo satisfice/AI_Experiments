@@ -346,3 +346,11 @@ USER: In generate_report, put a standard deviation value ("StDev:") after "Avera
 CLAUDE: _build_trial_key_info now stores the sample StDev (statistics.stdev, n-1) of items per trial; it is None when there are fewer than two trials. Header line 2 now reads "Trials | Min | Max | Mean | StDev | Total | Unique", and StDev shows "n/a" when it is None. Verified by generating a report from results/results.json. README updated. Code Health is unchanged at 8.26.
 
 ---
+
+## 2026-11-06 - Can the experiment runner use a Claude Pro account?
+
+USER: Asked whether the experiment runner can use a Claude Pro account.
+
+CLAUDE: No, not directly. Checked support.claude.com (article 9876003) and code.claude.com/docs/en/legal-and-compliance. Pro does not include API access; the API is billed separately through the Claude Console (Max, Ultra and Team plans include monthly API credits). Subscription OAuth credentials are for Claude Code and native Anthropic apps only, and developers may not route requests through them. Calling `claude -p` while signed in to Pro would be technically possible, but it would hit Pro usage limits, would fall outside "ordinary, individual usage", and would wrap every prompt in Claude Code's own system prompt, which confounds the experiment. Recommended path: a Console API key in ANTHROPIC_API_KEY, which providers.py already supports.
+
+---
