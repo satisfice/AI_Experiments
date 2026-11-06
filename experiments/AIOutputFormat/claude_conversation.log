@@ -338,3 +338,11 @@ USER: Asked what "move the old temperature results into results_default_temp" me
 CLAUDE: No change. The 7,804 pre-2026-11-05 tNN files stay in results/ (all generated at model default temperature, as the README notes).
 
 ---
+
+## 2026-11-06 - generate_report.py: Mean and StDev in plot headers
+
+USER: In generate_report, put a standard deviation value ("StDev:") after "Average" in the plot container headers, and rename "Average" to "Mean".
+
+CLAUDE: _build_trial_key_info now stores the sample StDev (statistics.stdev, n-1) of items per trial; it is None when there are fewer than two trials. Header line 2 now reads "Trials | Min | Max | Mean | StDev | Total | Unique", and StDev shows "n/a" when it is None. Verified by generating a report from results/results.json. README updated. Code Health is unchanged at 8.26.
+
+---

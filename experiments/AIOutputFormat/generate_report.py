@@ -2,6 +2,7 @@
 
 import html as html_mod
 import json
+import statistics
 import sys
 import textwrap
 import click
@@ -1309,9 +1310,13 @@ def _build_trial_key_info(items_by_format_model):
     for key, value_dict in items_by_format_model.items():
         per_trial_counts = value_dict["per_trial_counts"]
 
-        # Calculate max, min, and average items per trial
+        # Calculate max, min, and sample standard deviation of items per trial
+        # (the mean is derived from the counter totals at render time).
         max_items = max(per_trial_counts) if per_trial_counts else 0
         min_items = min(per_trial_counts) if per_trial_counts else 0
+        # Sample StDev (n-1) treats the trials as a sample of the model's behaviour;
+        # it is undefined for fewer than two trials, so None is stored then.
+        stdev_items = statistics.stdev(per_trial_counts) if len(per_trial_counts) > 1 else None
 
         trial_key_info[key] = {
             "counter": value_dict["counter"],
@@ -1319,6 +1324,7 @@ def _build_trial_key_info(items_by_format_model):
             "per_trial_counts": per_trial_counts,
             "max_items": max_items,
             "min_items": min_items,
+            "stdev_items": stdev_items,
             "filenames": value_dict.get("filenames", [])
         }
     return trial_key_info
@@ -1640,6 +1646,12 @@ def _build_hardness_tooltip_attr(trial_key):
     return f' class="hardness-indicator" data-tooltip-html="{_hardness_escaped}"'
 
 
+def _format_stdev(stdev_items):
+    """Format the per-trial item-count StDev for a plot header; 'n/a' when there
+    were fewer than two trials (sample StDev is undefined)."""
+    return "n/a" if stdev_items is None else f"{stdev_items:.1f}"
+
+
 def _build_plot_section_html(trial_key, trial_key_info, figures_html, quality_data, prompt_texts, format_prompts):
     """Build the HTML for one TrialKey's plot section: title (with cleanup/prompt/
     hardness tooltips, load-set button, item-counts button) plus the figure div."""
@@ -1662,6 +1674,7 @@ def _build_plot_section_html(trial_key, trial_key_info, figures_html, quality_da
     # Calculate percentage of unique items and average per trial
     unique_pct = (unique_items / total_items * 100) if total_items > 0 else 0
     avg_per_trial = total_items / trial_count if trial_count > 0 else 0
+    stdev_text = _format_stdev(info.get("stdev_items"))
 
     quality_indicator = _build_cleanup_indicator(quality_data, trial_key)
     load_set_button = _build_load_set_button(info, trial_key)
@@ -1671,7 +1684,7 @@ def _build_plot_section_html(trial_key, trial_key_info, figures_html, quality_da
 
     # Build HTML title with colored text (three lines)
     # Line 1: Experiment | Prompt | Format (hardness) | Model | Temperature
-    # Line 2: Trials | Min | Max | Average | Total | Unique
+    # Line 2: Trials | Min | Max | Mean | StDev | Total | Unique
     # Line 3: Cleanup | Load set
     title_html = (
         f'Experiment: <span style="color: #333;">{exp}</span> | '
@@ -1679,7 +1692,7 @@ def _build_plot_section_html(trial_key, trial_key_info, figures_html, quality_da
         f'Format: <span style="color: {format_color}; font-weight: bold;"{_hardness_tooltip_attr}>{fmt} ({format_hardness})</span> | '
         f'Model: <span style="color: {model_base_color}; font-weight: bold;">{abbreviate_model_name(model)}</span> | '
         f'Temperature: <span style="color: {background_color}; font-weight: bold;">{temp}</span><br>'
-        f'Trials: {trial_count} | Min: {min_items} | Max: {max_items} | Average: {avg_per_trial:.1f} | '
+        f'Trials: {trial_count} | Min: {min_items} | Max: {max_items} | Mean: {avg_per_trial:.1f} | StDev: {stdev_text} | '
         f'Total: {total_items} | Unique: {unique_items} ({unique_pct:.1f}%)<br>'
         f'{quality_indicator.lstrip(" | ")}{load_set_button}{item_counts_button}'
     )

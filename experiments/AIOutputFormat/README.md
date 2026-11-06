@@ -264,6 +264,8 @@ Open the generated HTML file in a browser. For side-by-side comparison with inde
 results/report.html?cols=2
 ```
 
+Each plot container's header shows, for its combination: the trial count, then the Min, Max, Mean and StDev of items per trial, then the Total and Unique item counts. StDev is the sample standard deviation (n-1). With fewer than two trials it reads `n/a`.
+
 **Examples:**
 
 Default output:
