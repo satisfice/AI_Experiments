@@ -4,7 +4,7 @@
 Loops model -> experiment -> temperature -> prompt file -> format -> iteration.
 See README.md for the command-line parameters. Interactive input lives in
 experiment_prompts.py; output naming, resume scanning and saved run settings
-in experiment_files.py.
+in experiment_files.py; the run manifest and progress log (runs/) in run_manifest.py.
 """
 
 import json
@@ -12,7 +12,6 @@ import logging
 import sys
 import time
 from dataclasses import dataclass, field
-from itertools import product
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -25,8 +24,10 @@ from ollama_service import ensure_ollama_running
 from providers import CallOptions, generate, get_provider, invoke_ollama, reinitialize_ollama_model
 from utils import format_error
 from experiment_files import (OutputKey, RunSettings, find_completed_iterations, generate_filename,
-                              get_first_iteration_timestamp, hardness_code_for, load_run_config,
-                              save_run_config, temperature_tag)
+                              get_first_iteration_timestamp, hardness_code_for, iter_series, load_run_config,
+                              mark_run_completed, normalize_formats, run_config_dict, save_run_config,
+                              temperature_tag)
+from run_manifest import ProgressLog, build_items, item_id, new_run_id, write_manifest
 from experiment_prompts import (ask_hardness, ask_iterations, ask_models, ask_temperatures, confirm_or_assume,
                                 nothing_specified, present_model_access_report, previous_value,
                                 prompt_for_format, prompt_for_multiple, require, show_previous_config,
@@ -56,6 +57,7 @@ class RunContext:
     format_hardness: str = 'soft'
     resume_mode: bool = False
     format_instructions: Dict[str, str] = field(default_factory=dict)  # cache: format -> instruction
+    progress: Optional[ProgressLog] = None  # runs/<run id>.progress.log; None when not recording
 
 
 def check_model_access_times(models_to_check: List[str]) -> Dict[str, Optional[float]]:
@@ -98,22 +100,6 @@ def check_model_access_times(models_to_check: List[str]) -> Dict[str, Optional[f
             logger.debug(f"Error testing {model}: {e}")
 
     return access_times
-
-
-def normalize_formats(format_type) -> List[str]:
-    """
-    Convert the -f/--format value(s) into an ordered, de-duplicated list of formats.
-
-    Accepts a string, a tuple/list (from the repeatable -f option or
-    prompt_for_format), or an empty value. 'all' anywhere, or no value at all,
-    expands to every format in VALID_FORMATS.
-    """
-    if not format_type:
-        return list(VALID_FORMATS)
-    values = [format_type] if isinstance(format_type, str) else list(format_type)
-    if 'all' in values:
-        return list(VALID_FORMATS)
-    return list(dict.fromkeys(values))
 
 
 def start_ollama_if_needed(models: List[str], allowed: bool) -> None:
@@ -308,6 +294,22 @@ def run_iteration(job: FormatJob, prompt: str, iteration: int, timestamp: str) -
     return generation
 
 
+def record_progress(progress: Optional[ProgressLog], job: FormatJob, iteration: int, generation: Generation) -> None:
+    """Append this output's outcome to the run's progress log (runs/<run id>.progress.log)."""
+    if progress is None:
+        return
+    item = item_id(job.key, job.temp_tag, iteration)
+    if generation.saved_file:
+        reason = None if generation.response_complete else (generation.incomplete_reason or "unknown")
+        progress.item_saved(item, generation.saved_file[0], reason)
+    elif generation.retries_exhausted:
+        progress.item_failed(item, f"timed out on all {MAX_GENERATION_RETRIES + 1} attempts; model skipped")
+    elif generation.failed:
+        progress.item_failed(item, "generation error (details in experiment_run.log)")
+    else:
+        progress.item_failed(item, "not saved: output file already exists")
+
+
 def process_format(job: FormatJob, run: RunContext) -> FormatResult:
     """
     Process a single format: append the format instruction and generate run.iterations
@@ -329,6 +331,7 @@ def process_format(job: FormatJob, run: RunContext) -> FormatResult:
     for iteration in pending:
         report(f"Processing {progress_label(job)}, iteration {iteration}/{iterations}, format {format_type}...")
         generation = run_iteration(job, prompt, iteration, timestamp)
+        record_progress(run.progress, job, iteration, generation)
         if generation.retries_exhausted:
             result.timed_out = True
             return result
@@ -435,34 +438,15 @@ def validate_models_or_exit(models: tuple) -> None:
             sys.exit(1)
 
 
-def temperature_tags_for(actual_model: str, temperatures: tuple) -> List[str]:
-    """Filename temperature tags this run will use for a model ('txx' if it ignores temperature).
-
-    Invalid values are skipped here; the run loop reports them and exits.
-    """
-    if not model_supports_temperature(actual_model):
-        return ['txx']
-    tags = []
-    for temperature in (temperatures or [None]):
-        try:
-            tags.append(temperature_tag(True, parse_temperature(temperature)[1]))
-        except ValueError:
-            continue
-    return list(dict.fromkeys(tags))
-
-
 def find_incomplete_combos(settings: RunSettings) -> List[tuple]:
     """(model, experiment, prompt_file, format, temp_tag, max_iteration) for every partly-done
     series, checked separately for each temperature this run will use."""
     incomplete = []
-    hardness_code = hardness_code_for(settings.format_hardness)
-    tags = {m: temperature_tags_for(resolve_model_name(m), settings.temperatures) for m in settings.models}
-    for m, exp, prompt_file, fmt in product(settings.models, settings.experiments, settings.prompts, settings.formats):
-        key = OutputKey(resolve_model_name(m), exp, Path(prompt_file).stem, fmt, hardness_code)
-        for tag in tags[m]:
-            completed = find_completed_iterations(key, temp_filter=tag)
-            if completed and max(completed.keys()) < settings.iterations:
-                incomplete.append((m, exp, prompt_file, fmt, tag, max(completed.keys())))
+    for series in iter_series(run_config_dict(settings)):
+        completed = find_completed_iterations(series.key, temp_filter=series.temp_tag)
+        if completed and max(completed.keys()) < settings.iterations:
+            incomplete.append((series.model, series.key.experiment, series.prompt_file, series.key.format_type,
+                               series.temp_tag, max(completed.keys())))
     return incomplete
 
 
@@ -503,14 +487,14 @@ def load_prompt_files(prompts: tuple) -> Dict[str, str]:
     return cache
 
 
-def build_run_context(settings: RunSettings, resume_mode: bool) -> RunContext:
+def build_run_context(settings: RunSettings, resume_mode: bool, progress: Optional[ProgressLog] = None) -> RunContext:
     """RunContext with format instructions computed once per format."""
     logger.info(f"Formats to process: {', '.join(settings.formats)}")
     logger.info("Pre-computing format instructions...")
     instructions = {fmt: get_format_instruction(fmt, settings.format_hardness) for fmt in settings.formats}
     logger.info(f"Cached {len(instructions)} format instruction(s)")
     return RunContext(iterations=settings.iterations, format_hardness=settings.format_hardness,
-                      resume_mode=resume_mode, format_instructions=instructions)
+                      resume_mode=resume_mode, format_instructions=instructions, progress=progress)
 
 
 # ---------------------------------------------------------------------------
@@ -758,14 +742,48 @@ def print_final_summary(timed_out_models: set) -> None:
     logger.info("=" * 80)
 
 
+def start_manifest(settings: RunSettings, resume_mode: bool) -> ProgressLog:
+    """Write the run manifest, save the settings as an unfinished run, and open the progress log."""
+    config = run_config_dict(settings)
+    items = build_items(config, resume_mode)
+    present = sum(1 for item in items if item["present_at_start"])
+    manifest_path, log_path = write_manifest(new_run_id(), config, items)
+    save_run_config(settings, manifest=manifest_path.as_posix())
+    progress = ProgressLog(log_path, total=len(items), done_at_start=present)
+    progress.started(manifest_path)
+    click.echo(f"Manifest: {manifest_path.as_posix()} ({len(items)} outputs: {present} already present, "
+               f"{len(items) - present} to generate)")
+    click.echo(f"Progress log: {log_path.as_posix()}")
+    return progress
+
+
+def finish_manifest(progress: ProgressLog, timed_out_models: set) -> None:
+    """Mark the run completed and close the progress log with its outcome."""
+    mark_run_completed()
+    if timed_out_models:
+        progress.finished("RUN COMPLETE WITH MISSING ITEMS",
+                          f"; models skipped after timeouts: {', '.join(sorted(timed_out_models))}")
+    else:
+        progress.finished("RUN COMPLETE")
+
+
 def run_batch(settings: RunSettings, resume_mode: bool) -> None:
-    """Run every model, save the settings for next time, and print the summary."""
+    """Record the manifest, run every model, mark the run completed, and print the summary.
+
+    If the run is interrupted (Ctrl-C, an error), the progress log gets a RUN INTERRUPTED
+    line and the saved settings stay "completed": false, so the run shows as unfinished.
+    """
     prompt_texts = load_prompt_files(settings.prompts)
-    batch = Batch(settings, build_run_context(settings, resume_mode), prompt_texts)
+    progress = start_manifest(settings, resume_mode)
+    batch = Batch(settings, build_run_context(settings, resume_mode, progress), prompt_texts)
     logger.info("Pre-computing model temperature support...")
-    for index, shortcut in enumerate(settings.models, 1):
-        run_model(index, shortcut, batch)
-    save_run_config(settings)
+    try:
+        for index, shortcut in enumerate(settings.models, 1):
+            run_model(index, shortcut, batch)
+    except BaseException as e:  # KeyboardInterrupt and SystemExit included; re-raised below
+        progress.finished("RUN INTERRUPTED", f": {type(e).__name__}")
+        raise
+    finish_manifest(progress, batch.timed_out_models)
     print_final_summary(batch.timed_out_models)
 
 

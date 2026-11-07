@@ -31,6 +31,8 @@
       "Enter number of iterations (1-99) [1]: 1",
       "Enter temperature values (2-digit format like 08 for 0.8, or leave blank for default)",
       "Enter temperature #1 (or press Enter to finish, or '0' for previous):  []: ",
+      "Manifest: runs/<RUNID>.manifest.json (7 outputs: 0 already present, 7 to generate)",
+      "Progress log: runs/<RUNID>.progress.log",
       "Note: claude-haiku-4-5-20251001 does not support temperature. Running once with default settings.",
       "Processing prompt file 1/1, iteration 1/1, format txt...",
       "Saved: results/20260101000001-e1-p1-fs-claudehaiku4520251001-txx-01.txt",
@@ -92,6 +94,53 @@
     "iterations": 1,
     "temperatures": [],
     "debug": false,
-    "format_hardness": "soft"
+    "format_hardness": "soft",
+    "completed": true,
+    "manifest": "runs/<RUNID>.manifest.json"
+  },
+  "runs": {
+    "run1": {
+      "items": [
+        [
+          "claudehaiku4520251001/e1/p1/fs/txt/txx/01",
+          false
+        ],
+        [
+          "claudehaiku4520251001/e1/p1/fs/txt1/txx/01",
+          false
+        ],
+        [
+          "claudehaiku4520251001/e1/p1/fs/md/txx/01",
+          false
+        ],
+        [
+          "claudehaiku4520251001/e1/p1/fs/json/txx/01",
+          false
+        ],
+        [
+          "claudehaiku4520251001/e1/p1/fs/yml/txx/01",
+          false
+        ],
+        [
+          "claudehaiku4520251001/e1/p1/fs/csv/txx/01",
+          false
+        ],
+        [
+          "claudehaiku4520251001/e1/p1/fs/html/txx/01",
+          false
+        ]
+      ],
+      "progress_log": [
+        "<TIME> RUN STARTED manifest=runs/<RUNID>.manifest.json items=7 already_present=0 to_generate=7",
+        "<TIME> DONE [1/7] claudehaiku4520251001/e1/p1/fs/txt/txx/01 -> 20260101000001-e1-p1-fs-claudehaiku4520251001-txx-01.txt (complete)",
+        "<TIME> DONE [2/7] claudehaiku4520251001/e1/p1/fs/txt1/txx/01 -> 20260101000002-e1-p1-fs-claudehaiku4520251001-txx-01.txt1 (complete)",
+        "<TIME> DONE [3/7] claudehaiku4520251001/e1/p1/fs/md/txx/01 -> 20260101000003-e1-p1-fs-claudehaiku4520251001-txx-01.md (complete)",
+        "<TIME> DONE [4/7] claudehaiku4520251001/e1/p1/fs/json/txx/01 -> 20260101000004-e1-p1-fs-claudehaiku4520251001-txx-01.json (complete)",
+        "<TIME> DONE [5/7] claudehaiku4520251001/e1/p1/fs/yml/txx/01 -> 20260101000005-e1-p1-fs-claudehaiku4520251001-txx-01.yml (complete)",
+        "<TIME> DONE [6/7] claudehaiku4520251001/e1/p1/fs/csv/txx/01 -> 20260101000006-e1-p1-fs-claudehaiku4520251001-txx-01.csv (complete)",
+        "<TIME> DONE [7/7] claudehaiku4520251001/e1/p1/fs/html/txx/01 -> 20260101000007-e1-p1-fs-claudehaiku4520251001-txx-01.html (complete)",
+        "<TIME> RUN COMPLETE 7/7 items done"
+      ]
+    }
   }
 }

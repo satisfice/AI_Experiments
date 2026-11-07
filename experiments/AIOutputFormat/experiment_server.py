@@ -68,6 +68,7 @@ sys.path.insert(0, str(PROJECT_DIR))
 
 from cli_helpers import collect_available_values  # noqa: E402
 from config import VALID_FORMATS, get_available_models, get_format_instruction, load_models_config  # noqa: E402
+from run_manifest import manifest_status  # noqa: E402
 
 FRONTEND_FILE = PROJECT_DIR / "experiment_frontend.html"
 LAST_RUN_FILE = PROJECT_DIR / ".experiment_last_run.json"  # written by experiment.py
@@ -129,7 +130,11 @@ def list_prompt_files() -> List[dict]:
 
 
 def load_last_run() -> Optional[dict]:
-    """Return the previous run's settings from .experiment_last_run.json, or None."""
+    """Return the most recent run's settings from .experiment_last_run.json, or None.
+
+    experiment.py writes the file when a run starts, so this is the most recently
+    started run, whether it finished, was stopped, crashed or was killed.
+    """
     if not LAST_RUN_FILE.exists():
         return None
     try:
@@ -137,6 +142,20 @@ def load_last_run() -> Optional[dict]:
     except (OSError, json.JSONDecodeError) as e:
         print(f"Warning: could not read {LAST_RUN_FILE.name}: {e}", file=sys.stderr)
         return None
+
+
+def last_run_status(last_run: Optional[dict]) -> Optional[dict]:
+    """run_manifest.manifest_status for the most recent run, plus running_here: whether this
+    server is running an experiment right now. None if there is no last run or it can't be checked."""
+    if not last_run:
+        return None
+    try:
+        status = manifest_status(last_run, PROJECT_DIR)
+    except Exception as e:  # a damaged manifest must not break the page
+        print(f"Warning: could not check the most recent run from {LAST_RUN_FILE.name}: {e}", file=sys.stderr)
+        return None
+    status["running_here"] = bool(_current_run and _current_run.running)
+    return status
 
 
 # ---------------------------------------------------------------------------
@@ -311,12 +330,14 @@ def index():
 def options():
     """Everything the form needs to populate itself."""
     experiments, _models, _temps = collect_available_values(RESULTS_DIR)
+    last_run = load_last_run()
     return jsonify({
         "models": list_models(),
         "formats": list_formats(),
         "prompts": list_prompt_files(),
         "existing_experiments": experiments,
-        "last_run": load_last_run(),
+        "last_run": last_run,
+        "last_run_status": last_run_status(last_run),
     })
 
 

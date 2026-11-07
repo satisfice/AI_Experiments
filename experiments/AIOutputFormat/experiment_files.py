@@ -2,23 +2,28 @@
 """Output-file naming, resume scanning, and run-configuration persistence for experiment.py.
 
 Output files are named TIMESTAMP-EXPERIMENT-PROMPT-HARDNESS-MODEL-tNN-II.EXT and live in
-results/. The previous run's parameters are kept in .experiment_last_run.json (also read
-by experiment_server.py).
+results/. The most recent run's parameters are kept in .experiment_last_run.json (also read
+by experiment_server.py). The file is written when a run starts, with "completed": false, and
+marked "completed": true when the run ends normally, so a stopped, crashed or killed run is
+still recorded and can be recognised as unfinished (see run_manifest.py).
 """
 
 import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import product
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Iterator, List, Optional, Tuple
 
-from config import FORMAT_EXTENSIONS, sanitize_model_name
+from config import (FORMAT_EXTENSIONS, VALID_FORMATS, model_supports_temperature, parse_temperature,
+                    resolve_model_name, sanitize_model_name)
 
 # Shared with experiment.py so every log line carries the same logger name.
 logger = logging.getLogger("experiment")
 
 LAST_RUN_FILE = Path(".experiment_last_run.json")
+RESULTS_DIR = Path("results")  # relative to the project folder, experiment.py's working directory
 
 
 def hardness_code_for(format_hardness: str) -> str:
@@ -64,7 +69,64 @@ def temperature_tag(supports_temp: bool, temp_component: Optional[str]) -> str:
     return f"t{temp_component}" if (supports_temp and temp_component is not None) else "txx"
 
 
-def find_completed_iterations(key: OutputKey, temp_filter: Optional[str] = None) -> dict:
+def temperature_tags_for(actual_model: str, temperatures) -> List[str]:
+    """Filename temperature tags a run uses for a model ('txx' if it ignores temperature).
+
+    Invalid values are skipped here; the run loop reports them and exits.
+    """
+    if not model_supports_temperature(actual_model):
+        return ['txx']
+    tags = []
+    for temperature in (temperatures or [None]):
+        try:
+            tags.append(temperature_tag(True, parse_temperature(temperature)[1]))
+        except ValueError:
+            continue
+    return list(dict.fromkeys(tags))
+
+
+def normalize_formats(format_type) -> List[str]:
+    """
+    Convert the -f/--format value(s) into an ordered, de-duplicated list of formats.
+
+    Accepts a string, a tuple/list (from the repeatable -f option or
+    prompt_for_format), or an empty value. 'all' anywhere, or no value at all,
+    expands to every format in VALID_FORMATS.
+    """
+    if not format_type:
+        return list(VALID_FORMATS)
+    values = [format_type] if isinstance(format_type, str) else list(format_type)
+    if 'all' in values:
+        return list(VALID_FORMATS)
+    return list(dict.fromkeys(values))
+
+
+@dataclass(frozen=True)
+class Series:
+    """One output series of a run: a model/experiment/prompt/format at one temperature tag."""
+    model: str          # model shortcut as given to the run
+    prompt_file: str
+    key: OutputKey
+    temp_tag: str
+
+
+def iter_series(config: dict) -> Iterator[Series]:
+    """Every output series for a run, each temperature tag separately.
+
+    config holds the run parameters in .experiment_last_run.json form (see run_config_dict).
+    """
+    models = config.get("model", [])
+    hardness_code = hardness_code_for(config.get("format_hardness") or "soft")
+    tags = {m: temperature_tags_for(resolve_model_name(m), config.get("temperatures", [])) for m in models}
+    for m, exp, prompt_file, fmt in product(models, config.get("experiments", []), config.get("prompts", []),
+                                            normalize_formats(config.get("format_type"))):
+        key = OutputKey(resolve_model_name(m), exp, Path(prompt_file).stem, fmt, hardness_code)
+        for tag in tags[m]:
+            yield Series(m, prompt_file, key, tag)
+
+
+def find_completed_iterations(key: OutputKey, temp_filter: Optional[str] = None,
+                              results_dir: Path = RESULTS_DIR) -> dict:
     """
     Scan results folder to find which iterations exist for this output key and temperature.
     Returns dict: {iteration_num: (filepath, timestamp), ...}
@@ -72,9 +134,9 @@ def find_completed_iterations(key: OutputKey, temp_filter: Optional[str] = None)
 
     temp_filter: temperature glob component to match exactly (e.g. 't01', 'txx').
                  None matches any temperature — use for existence checks, not resume.
+    results_dir: folder to scan (experiment_server.py passes an absolute path).
     """
     completed = {}
-    results_dir = Path("results")
 
     if not results_dir.exists():
         return completed
@@ -100,13 +162,33 @@ def find_completed_iterations(key: OutputKey, temp_filter: Optional[str] = None)
     return completed
 
 
-def save_run_config(settings: RunSettings):
-    """Save experiment configuration to file for quick re-run.
+def _write_run_config(config: dict) -> None:
+    """Write .experiment_last_run.json; a failure is logged, never fatal."""
+    try:
+        with open(LAST_RUN_FILE, 'w') as f:
+            json.dump(config, f, indent=2)
+        logger.debug(f"Saved run configuration to {LAST_RUN_FILE}")
+    except Exception as e:
+        logger.warning(f"Could not save run configuration to {LAST_RUN_FILE}: {e}")
+
+
+def mark_run_completed() -> None:
+    """Record in .experiment_last_run.json that the run saved by save_run_config ended normally."""
+    config = load_run_config()
+    if config is None:
+        return
+    config["completed"] = True
+    config["finished"] = datetime.now().isoformat()
+    _write_run_config(config)
+
+
+def run_config_dict(settings: RunSettings) -> dict:
+    """The run parameters as saved in .experiment_last_run.json and in the run manifest.
 
     Key names ('model', 'format_type') are kept for compatibility with existing
     files and with experiment_server.py, which reads this file.
     """
-    config = {
+    return {
         "model": list(settings.models or []),
         "format_type": list(settings.formats or []),
         "prompts": list(settings.prompts or []),
@@ -115,14 +197,18 @@ def save_run_config(settings: RunSettings):
         "temperatures": list(settings.temperatures or []),
         "debug": settings.debug,
         "format_hardness": settings.format_hardness,
-        "timestamp": datetime.now().isoformat()
     }
-    try:
-        with open(LAST_RUN_FILE, 'w') as f:
-            json.dump(config, f, indent=2)
-        logger.debug(f"Saved run configuration to {LAST_RUN_FILE}")
-    except Exception as e:
-        logger.warning(f"Could not save run configuration: {e}")
+
+
+def save_run_config(settings: RunSettings, manifest: Optional[str] = None):
+    """Save the run's parameters when it starts, marked "completed": false.
+
+    "timestamp" is the start time and "manifest" the run manifest's path (run_manifest.py).
+    mark_run_completed() sets "completed": true and "finished" when the run ends normally.
+    """
+    config = run_config_dict(settings)
+    config.update({"timestamp": datetime.now().isoformat(), "completed": False, "manifest": manifest})
+    _write_run_config(config)
 
 
 def load_run_config():
@@ -135,7 +221,7 @@ def load_run_config():
         logger.debug(f"Loaded run configuration from {LAST_RUN_FILE}")
         return config
     except Exception as e:
-        logger.warning(f"Could not load run configuration: {e}")
+        logger.warning(f"Could not load run configuration from {LAST_RUN_FILE}: {e}")
         return None
 
 

@@ -12,6 +12,8 @@
       "All selected models are available.",
       "",
       "",
+      "Manifest: runs/<RUNID>.manifest.json (24 outputs: 0 already present, 24 to generate)",
+      "Progress log: runs/<RUNID>.progress.log",
       "Processing prompt file 1/2, iteration 1/2, format json...",
       "Saved: results/20260101000001-e1-p1-fs-llama318b-t01-01.json",
       "Processing prompt file 1/2, iteration 2/2, format json...",
@@ -143,6 +145,138 @@
       "08"
     ],
     "debug": false,
-    "format_hardness": "soft"
+    "format_hardness": "soft",
+    "completed": true,
+    "manifest": "runs/<RUNID>.manifest.json"
+  },
+  "runs": {
+    "run1": {
+      "items": [
+        [
+          "llama318b/e1/p1/fs/json/t01/01",
+          false
+        ],
+        [
+          "llama318b/e1/p1/fs/json/t01/02",
+          false
+        ],
+        [
+          "llama318b/e1/p1/fs/json/t08/01",
+          false
+        ],
+        [
+          "llama318b/e1/p1/fs/json/t08/02",
+          false
+        ],
+        [
+          "llama318b/e1/p1/fs/txt/t01/01",
+          false
+        ],
+        [
+          "llama318b/e1/p1/fs/txt/t01/02",
+          false
+        ],
+        [
+          "llama318b/e1/p1/fs/txt/t08/01",
+          false
+        ],
+        [
+          "llama318b/e1/p1/fs/txt/t08/02",
+          false
+        ],
+        [
+          "llama318b/e1/p2/fs/json/t01/01",
+          false
+        ],
+        [
+          "llama318b/e1/p2/fs/json/t01/02",
+          false
+        ],
+        [
+          "llama318b/e1/p2/fs/json/t08/01",
+          false
+        ],
+        [
+          "llama318b/e1/p2/fs/json/t08/02",
+          false
+        ],
+        [
+          "llama318b/e1/p2/fs/txt/t01/01",
+          false
+        ],
+        [
+          "llama318b/e1/p2/fs/txt/t01/02",
+          false
+        ],
+        [
+          "llama318b/e1/p2/fs/txt/t08/01",
+          false
+        ],
+        [
+          "llama318b/e1/p2/fs/txt/t08/02",
+          false
+        ],
+        [
+          "claudehaiku4520251001/e1/p1/fs/json/txx/01",
+          false
+        ],
+        [
+          "claudehaiku4520251001/e1/p1/fs/json/txx/02",
+          false
+        ],
+        [
+          "claudehaiku4520251001/e1/p1/fs/txt/txx/01",
+          false
+        ],
+        [
+          "claudehaiku4520251001/e1/p1/fs/txt/txx/02",
+          false
+        ],
+        [
+          "claudehaiku4520251001/e1/p2/fs/json/txx/01",
+          false
+        ],
+        [
+          "claudehaiku4520251001/e1/p2/fs/json/txx/02",
+          false
+        ],
+        [
+          "claudehaiku4520251001/e1/p2/fs/txt/txx/01",
+          false
+        ],
+        [
+          "claudehaiku4520251001/e1/p2/fs/txt/txx/02",
+          false
+        ]
+      ],
+      "progress_log": [
+        "<TIME> RUN STARTED manifest=runs/<RUNID>.manifest.json items=24 already_present=0 to_generate=24",
+        "<TIME> DONE [1/24] llama318b/e1/p1/fs/json/t01/01 -> 20260101000001-e1-p1-fs-llama318b-t01-01.json (complete)",
+        "<TIME> DONE [2/24] llama318b/e1/p1/fs/json/t01/02 -> 20260101000001-e1-p1-fs-llama318b-t01-02.json (complete)",
+        "<TIME> DONE [3/24] llama318b/e1/p1/fs/txt/t01/01 -> 20260101000002-e1-p1-fs-llama318b-t01-01.txt (complete)",
+        "<TIME> DONE [4/24] llama318b/e1/p1/fs/txt/t01/02 -> 20260101000002-e1-p1-fs-llama318b-t01-02.txt (complete)",
+        "<TIME> DONE [5/24] llama318b/e1/p2/fs/json/t01/01 -> 20260101000003-e1-p2-fs-llama318b-t01-01.json (complete)",
+        "<TIME> DONE [6/24] llama318b/e1/p2/fs/json/t01/02 -> 20260101000003-e1-p2-fs-llama318b-t01-02.json (complete)",
+        "<TIME> DONE [7/24] llama318b/e1/p2/fs/txt/t01/01 -> 20260101000004-e1-p2-fs-llama318b-t01-01.txt (complete)",
+        "<TIME> DONE [8/24] llama318b/e1/p2/fs/txt/t01/02 -> 20260101000004-e1-p2-fs-llama318b-t01-02.txt (complete)",
+        "<TIME> DONE [9/24] llama318b/e1/p1/fs/json/t08/01 -> 20260101000005-e1-p1-fs-llama318b-t08-01.json (complete)",
+        "<TIME> DONE [10/24] llama318b/e1/p1/fs/json/t08/02 -> 20260101000005-e1-p1-fs-llama318b-t08-02.json (complete)",
+        "<TIME> DONE [11/24] llama318b/e1/p1/fs/txt/t08/01 -> 20260101000006-e1-p1-fs-llama318b-t08-01.txt (complete)",
+        "<TIME> DONE [12/24] llama318b/e1/p1/fs/txt/t08/02 -> 20260101000006-e1-p1-fs-llama318b-t08-02.txt (complete)",
+        "<TIME> DONE [13/24] llama318b/e1/p2/fs/json/t08/01 -> 20260101000007-e1-p2-fs-llama318b-t08-01.json (complete)",
+        "<TIME> DONE [14/24] llama318b/e1/p2/fs/json/t08/02 -> 20260101000007-e1-p2-fs-llama318b-t08-02.json (complete)",
+        "<TIME> DONE [15/24] llama318b/e1/p2/fs/txt/t08/01 -> 20260101000008-e1-p2-fs-llama318b-t08-01.txt (complete)",
+        "<TIME> DONE [16/24] llama318b/e1/p2/fs/txt/t08/02 -> 20260101000008-e1-p2-fs-llama318b-t08-02.txt (complete)",
+        "<TIME> DONE [17/24] claudehaiku4520251001/e1/p1/fs/json/txx/01 -> 20260101000009-e1-p1-fs-claudehaiku4520251001-txx-01.json (complete)",
+        "<TIME> DONE [18/24] claudehaiku4520251001/e1/p1/fs/json/txx/02 -> 20260101000009-e1-p1-fs-claudehaiku4520251001-txx-02.json (complete)",
+        "<TIME> DONE [19/24] claudehaiku4520251001/e1/p1/fs/txt/txx/01 -> 20260101000010-e1-p1-fs-claudehaiku4520251001-txx-01.txt (complete)",
+        "<TIME> DONE [20/24] claudehaiku4520251001/e1/p1/fs/txt/txx/02 -> 20260101000010-e1-p1-fs-claudehaiku4520251001-txx-02.txt (complete)",
+        "<TIME> DONE [21/24] claudehaiku4520251001/e1/p2/fs/json/txx/01 -> 20260101000011-e1-p2-fs-claudehaiku4520251001-txx-01.json (complete)",
+        "<TIME> DONE [22/24] claudehaiku4520251001/e1/p2/fs/json/txx/02 -> 20260101000011-e1-p2-fs-claudehaiku4520251001-txx-02.json (complete)",
+        "<TIME> DONE [23/24] claudehaiku4520251001/e1/p2/fs/txt/txx/01 -> 20260101000012-e1-p2-fs-claudehaiku4520251001-txx-01.txt (complete)",
+        "<TIME> DONE [24/24] claudehaiku4520251001/e1/p2/fs/txt/txx/02 -> 20260101000012-e1-p2-fs-claudehaiku4520251001-txx-02.txt (complete)",
+        "<TIME> RUN COMPLETE 24/24 items done"
+      ]
+    }
   }
 }

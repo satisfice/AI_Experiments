@@ -32,6 +32,7 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_DIR))
 
 import experiment  # noqa: E402
+import run_manifest  # noqa: E402
 
 SNAPSHOT_DIR = Path(__file__).resolve().parent / "snapshots"
 UPDATE = os.environ.get("UPDATE_SNAPSHOTS") == "1"
@@ -52,6 +53,8 @@ VOLATILE_PATTERNS = [
     (re.compile(r"\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\]"), "[<TIME>]"),             # utils.format_error
     (re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}"), "<LOGTIME>"),           # logging asctime
     (re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+"), "<ISOTIME>"),            # saved run-config timestamp
+    (re.compile(r"runs/\d{14}(-\d+)?\."), "runs/<RUNID>."),                       # run manifest / progress log
+    (re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", re.M), "<TIME> "),           # progress log line time
 ]
 
 
@@ -67,14 +70,17 @@ def fake_output(model_name: str, prompt: str, temperature=None) -> str:
 class FakeModels:
     """Stand-in for providers.generate with scriptable failures."""
 
-    def __init__(self, timeout_models=(), error_on_calls=()):
+    def __init__(self, timeout_models=(), error_on_calls=(), interrupt_on_call=None):
         self.timeout_models = set(timeout_models)
         self.error_on_calls = set(error_on_calls)  # 1-based call numbers that raise ValueError
+        self.interrupt_on_call = interrupt_on_call  # 1-based call number that raises KeyboardInterrupt (Ctrl-C)
         self.calls = 0
 
     def generate(self, model_name, prompt, provider=None, options=None):
         temperature = options.temperature if options else None
         self.calls += 1
+        if self.calls == self.interrupt_on_call:
+            raise KeyboardInterrupt
         if any(model_name.startswith(experiment.resolve_model_name(m)) for m in self.timeout_models):
             raise TimeoutError("fake timeout")
         if self.calls in self.error_on_calls:
@@ -129,12 +135,32 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         for path in sorted((self.tmp / "results").rglob("*")):
             if path.is_file():
                 files[path.relative_to(self.tmp).as_posix()] = path.read_text(encoding="utf-8")
-        last_run = None
+        return {"console": [self.normalize(o) for o in outputs], "files": files, "last_run": self.observed_last_run(),
+                "runs": self.observed_runs()}
+
+    def observed_last_run(self):
+        """The saved .experiment_last_run.json without its start/finish times; manifest path normalized."""
         last_run_file = self.tmp / ".experiment_last_run.json"
-        if last_run_file.exists():
-            last_run = json.loads(last_run_file.read_text(encoding="utf-8"))
-            last_run.pop("timestamp", None)
-        return {"console": [self.normalize(o) for o in outputs], "files": files, "last_run": last_run}
+        if not last_run_file.exists():
+            return None
+        last_run = json.loads(last_run_file.read_text(encoding="utf-8"))
+        last_run.pop("timestamp", None)
+        last_run.pop("finished", None)
+        if last_run.get("manifest"):
+            last_run["manifest"] = "\n".join(self.normalize(last_run["manifest"]))
+        return last_run
+
+    def observed_runs(self):
+        """Each run's manifest items (id, present_at_start) and progress log, in start order."""
+        runs = {}
+        for n, manifest_path in enumerate(sorted((self.tmp / "runs").glob("*.manifest.json")), 1):
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            log_path = self.tmp / manifest["progress_log"]
+            runs[f"run{n}"] = {
+                "items": [[item["id"], item["present_at_start"]] for item in manifest["items"]],
+                "progress_log": self.normalize(log_path.read_text(encoding="utf-8")),
+            }
+        return runs
 
     @staticmethod
     def normalize(text):
@@ -182,6 +208,7 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         self.assertEqual(sorted(expected["files"]), sorted(state["files"]), f"set of files differs from {snapshot.name}")
         self.assertEqual(expected["files"], state["files"], f"file contents differ from {snapshot.name}")
         self.assertEqual(expected["last_run"], state["last_run"], f"saved run config differs from {snapshot.name}")
+        self.assertEqual(expected.get("runs"), state["runs"], f"run manifest/progress log differ from {snapshot.name}")
 
     DEFAULT_ARGS = dict(models=(OLLAMA_MODEL, CLOUD_MODEL), formats=("json", "txt"),
                         prompts=("p1.prompt", "p2.prompt"), experiments=("e1",), temps=("01", "08"),
@@ -289,6 +316,53 @@ class ExperimentCharacterizationTest(unittest.TestCase):
             "",                               # temperatures: none (model default)
         ]) + "\n"
         self.assert_snapshot("interactive_edge_cases", [self.run_cli([], user_input=typed)])
+
+    # ----- unfinished-run detection (run_manifest.manifest_status) -----
+
+    def last_run_status(self):
+        last_run = json.loads((self.tmp / ".experiment_last_run.json").read_text(encoding="utf-8"))
+        return last_run, run_manifest.manifest_status(last_run, self.tmp)
+
+    def test_interrupted_run_is_unfinished(self):
+        """Ctrl-C on the 3rd output: saved as not completed, log ends RUN INTERRUPTED, 2 of 8 present."""
+        out = self.run_cli(self.args(models=(OLLAMA_MODEL,)), fake=FakeModels(interrupt_on_call=3))
+        self.assertIn("exit=1", out)
+        last_run, status = self.last_run_status()
+        self.assertFalse(last_run["completed"])
+        self.assertEqual((status["total"], status["done"], status["missing"]), (16, 2, 14))
+        self.assertTrue(status["unfinished"])
+        log_lines = (self.tmp / status["progress_log"]).read_text(encoding="utf-8").splitlines()
+        self.assertIn("RUN INTERRUPTED 2/16 items done: SystemExit", log_lines[-1])
+        self.assertEqual([g["done"] for g in status["series"]][0], [True, True])
+
+    def test_killed_run_detected_from_files(self):
+        """A run killed outright leaves no closing line; status comes from the manifest and results/."""
+        self.run_cli(self.args(models=(OLLAMA_MODEL,), iterations=1))
+        for path in sorted((self.tmp / "results").glob("*-p2-*.txt")):  # pretend the last outputs never got written
+            path.unlink()
+        last_run_file = self.tmp / ".experiment_last_run.json"
+        last_run = json.loads(last_run_file.read_text(encoding="utf-8"))
+        last_run["completed"] = False  # as save_run_config leaves it until the run ends normally
+        last_run_file.write_text(json.dumps(last_run), encoding="utf-8")
+        _, status = self.last_run_status()
+        self.assertEqual((status["total"], status["done"], status["missing"]), (8, 6, 2))
+        self.assertIn("UNFINISHED: did not finish (6 of 8 outputs present, 2 missing)",
+                      run_manifest.status_summary(status))
+
+    def test_legacy_last_run_without_manifest(self):
+        """A last-run file from before manifests: items rebuilt from its settings; no flag means finished."""
+        self.run_cli(self.args(models=(CLOUD_MODEL,), iterations=1))
+        last_run_file = self.tmp / ".experiment_last_run.json"
+        last_run = json.loads(last_run_file.read_text(encoding="utf-8"))
+        for key in ("manifest", "completed", "finished"):
+            last_run.pop(key, None)
+        last_run["iterations"] = 2  # files exist only for iteration 1
+        last_run_file.write_text(json.dumps(last_run), encoding="utf-8")
+        _, status = self.last_run_status()
+        self.assertIsNone(status["manifest"])
+        self.assertTrue(status["completed"])
+        self.assertEqual((status["total"], status["done"]), (8, 4))
+        self.assertIn("finished with outputs missing", run_manifest.status_summary(status))
 
 
 if __name__ == "__main__":

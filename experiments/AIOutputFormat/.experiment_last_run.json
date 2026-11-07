@@ -1,14 +1,10 @@
 {
   "model": [
-    "deepseekr1"
+    "llama318b"
   ],
   "format_type": [
     "txt",
-    "txt1",
-    "md",
     "json",
-    "yml",
-    "csv",
     "html"
   ],
   "prompts": [
@@ -18,15 +14,16 @@
     "animals_random_hard.prompt"
   ],
   "experiments": [
-    "animals_big"
+    "animals_2611"
   ],
   "iterations": 20,
   "temperatures": [
-    "01",
-    "08"
+    "01"
   ],
-  "batch_file": null,
   "debug": false,
-  "format_hardness": "hard",
-  "timestamp": "2026-06-10T05:30:43.380406"
+  "format_hardness": "soft",
+  "timestamp": "2026-11-06T19:53:19",
+  "completed": false,
+  "manifest": null,
+  "note": "Reconstructed 2026-11-07 from output filenames: this run was killed by a Windows restart at 00:00:49 before last-run settings were saved at run start."
 }

@@ -12,6 +12,7 @@ import click
 
 from config import VALID_FORMATS, get_available_models, resolve_model_name
 from experiment_files import RunSettings
+from run_manifest import manifest_status, status_summary
 from utils import format_error
 
 # Shared with experiment.py so every log line carries the same logger name.
@@ -211,6 +212,19 @@ def nothing_specified(settings: RunSettings) -> bool:
     return not (settings.models or settings.formats or settings.prompts or settings.experiments)
 
 
+def previous_run_status(previous_config: dict) -> str:
+    """One-line status of the previous run from its manifest and results/ (see run_manifest.py)."""
+    try:
+        status = manifest_status(previous_config)
+    except Exception as e:  # a damaged manifest must not stop a new run
+        logger.warning(f"Could not check the previous run's outputs: {type(e).__name__}: {e}")
+        return "unknown (could not check its outputs)"
+    summary = status_summary(status)
+    if status["unfinished"]:
+        summary += "; Option 0 with no --restart generates only the missing outputs"
+    return summary
+
+
 def show_previous_config(previous_config: dict) -> None:
     """Display the previous run's configuration, which the prompts offer as Option 0."""
     def joined(key):
@@ -220,7 +234,8 @@ def show_previous_config(previous_config: dict) -> None:
     click.echo("\n" + "=" * 70)
     click.echo("PREVIOUS EXPERIMENT CONFIGURATION (available as Option 0)")
     click.echo("=" * 70 + "\n")
-    click.echo(f"Last run: {previous_config.get('timestamp', 'unknown')}\n")
+    click.echo(f"Last run: {previous_config.get('timestamp', 'unknown')} (start time)")
+    click.echo(f"Status:   {previous_run_status(previous_config)}\n")
     click.echo("Configuration:")
     click.echo(f"  Models:       {joined('model')}")
     click.echo(f"  Formats:      {fmt_config if isinstance(fmt_config, str) else ', '.join(fmt_config)}")

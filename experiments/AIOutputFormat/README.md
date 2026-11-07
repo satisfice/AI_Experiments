@@ -129,7 +129,23 @@ python experiment.py -m <model> -f <format> -p <prompt_file> -e <experiment>
 
 - `--start-ollama / --no-start-ollama`: If any selected model runs on Ollama and the Ollama server isn't answering at `http://localhost:11434`, start `ollama serve` in the background before the model access check (default: start). See `ollama_service.py`.
 
-Any parameter left off the command line is prompted for interactively, offering the previous run's value (saved in `.experiment_last_run.json`) as a default.
+Any parameter left off the command line is prompted for interactively, offering the previous run's value (saved in `.experiment_last_run.json`) as a default. The previous-configuration display also shows that run's status, e.g. `UNFINISHED: did not finish (223 of 240 outputs present, 17 missing)`.
+
+`.experiment_last_run.json` is written when a run **starts**, with `"completed": false`, and marked `"completed": true` (plus a `"finished"` time) when it ends normally. A run that is stopped, crashes or is killed (for example by a Windows restart) therefore stays recorded as the most recent run, and is recognised as unfinished. Files written before 2026-11-07 were only saved when a run finished, so an interrupted run never replaced them.
+
+**Run manifest and progress log (`runs/`):**
+
+At startup each run writes `runs/<start time>.manifest.json`, listing every output file it is meant to produce, one item per output, with its model, experiment, prompt, hardness, format, temperature tag, iteration, and whether it was already present (resume). The console prints the manifest path and counts. As each output is finished, a line is appended to `runs/<start time>.progress.log` and flushed at once, so the log is accurate even if the run is killed:
+
+```
+2026-11-07 00:10:12 RUN STARTED manifest=runs/20261107001012.manifest.json items=240 already_present=3 to_generate=237
+2026-11-07 00:11:05 DONE [4/240] llama318b/animals_2611/animals_random_hard/fs/html/t01/04 -> 20261106235355-animals_2611-animals_random_hard-fs-llama318b-t01-04.html (complete)
+2026-11-07 00:12:51 DONE [5/240] llama318b/animals_2611/animals_random_hard/fs/html/t01/05 -> ... (incomplete: length)
+2026-11-07 00:13:40 FAILED llama318b/animals_2611/animals_random_hard/fs/html/t01/06: timed out on all 4 attempts; model skipped
+2026-11-07 03:02:19 RUN COMPLETE WITH MISSING ITEMS 239/240 items done; models skipped after timeouts: llama3.1:8b
+```
+
+Item IDs are `MODEL/EXPERIMENT/PROMPT/HARDNESS/FORMAT/TEMP/ITERATION`, built from the output filename parts. The last line is `RUN COMPLETE`, `RUN COMPLETE WITH MISSING ITEMS` or `RUN INTERRUPTED` (Ctrl-C or an error); a run killed outright has no last line. `.experiment_last_run.json` points to the run's manifest (`"manifest"`). An item counts as done when its output file is in `results/` (the same matching resume uses).
 
 **Resuming interrupted experiments:**
 
@@ -174,7 +190,8 @@ Then open http://127.0.0.1:5001 in a browser.
 
 - Models are grouped by provider, with their report colors; models that ignore temperature are marked
 - Hovering a prompt shows its text; hovering a format shows the soft/hard instruction that will be appended
-- **Load previous run settings** fills the form from `.experiment_last_run.json`
+- The form opens filled with the most recently **started** run's settings (`.experiment_last_run.json`); **Load previous run settings** restores them after editing
+- If that run is unfinished (it did not end normally, or outputs from its manifest are missing in `results/`), a notice says so, e.g. "223 of 240 outputs are present; 17 missing", names its manifest and progress log, and expands to list every output by series (green = present). Running the same settings without **Restart** generates only the missing outputs. The notice is hidden while this server is running an experiment and refreshed when the run ends.
 - The exact `experiment.py` command is shown live (with **Copy command**) so any run can be reproduced in a terminal
 - An estimate of the number of model calls / output files is shown before running
 - **Stop** terminates the run; files already written are kept, and re-running without **Restart** resumes
@@ -391,7 +408,7 @@ Logs written before 2026-11-05 describe only the **last** temperature/prompt com
 
 ## Tests
 
-`tests/test_experiment.py` holds end-to-end characterization tests for `experiment.py`. Each scenario runs the real CLI in a temporary folder with a fake model (no network or API cost) and compares the console output, every file written under `results/`, and the saved run config against a recorded snapshot in `tests/snapshots/`.
+`tests/test_experiment.py` holds end-to-end characterization tests for `experiment.py`. Each scenario runs the real CLI in a temporary folder with a fake model (no network or API cost) and compares the console output, every file written under `results/`, the saved run config, and each run's manifest items and progress log against a recorded snapshot in `tests/snapshots/`. Further tests check unfinished-run detection (`run_manifest.manifest_status`) for an interrupted run, a killed run, and a pre-manifest `.experiment_last_run.json`.
 
 ```bash
 python -m unittest discover -s tests -v
@@ -409,7 +426,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 
 - `experiment.py`: CLI entry point for batch LLM generation using Click; runs the model → experiment → temperature → prompt file → format → iteration loops
 - `experiment_prompts.py`: Interactive input for `experiment.py` (prompts for missing parameters with the previous run's values as Option 0, yes/no confirmations, model access report)
-- `experiment_files.py`: Output filename construction, resume scanning of `results/`, and saving/loading `.experiment_last_run.json`
+- `experiment_files.py`: Output filename construction, resume scanning of `results/`, the list of output series a run produces, and saving/loading `.experiment_last_run.json` (saved at run start, marked completed at the end)
+- `run_manifest.py`: Run manifest (`runs/<start>.manifest.json`, one item per output), the per-output progress log (`runs/<start>.progress.log`), and the status of the most recent run (done/missing outputs) used by the web front-end and the CLI
 - `experiment_server.py` + `experiment_frontend.html`: Flask web front-end that builds and runs `experiment.py` commands and streams their output
 - `summarize.py`: Parser for output files, consolidates results into JSON with quality analysis
 - `process_single_file.py`: Orchestrates single-file parsing (format detection, per-format parser dispatch via `PARSERS`, item cleanup/quality pipeline, filename metadata extraction)

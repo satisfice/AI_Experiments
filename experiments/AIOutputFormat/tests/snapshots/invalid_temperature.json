@@ -12,10 +12,44 @@
       "All selected models are available.",
       "",
       "",
+      "Manifest: runs/<RUNID>.manifest.json (0 outputs: 0 already present, 0 to generate)",
+      "Progress log: runs/<RUNID>.progress.log",
       "[experiment] [<TIME>] ERROR: Temperature must be 00-20, got 25",
       "<LOGTIME> - experiment - ERROR - Temperature must be 00-20, got 25"
     ]
   ],
   "files": {},
-  "last_run": null
+  "last_run": {
+    "model": [
+      "llama318b"
+    ],
+    "format_type": [
+      "json",
+      "txt"
+    ],
+    "prompts": [
+      "p1.prompt",
+      "p2.prompt"
+    ],
+    "experiments": [
+      "e1"
+    ],
+    "iterations": 1,
+    "temperatures": [
+      "25"
+    ],
+    "debug": false,
+    "format_hardness": "soft",
+    "completed": false,
+    "manifest": "runs/<RUNID>.manifest.json"
+  },
+  "runs": {
+    "run1": {
+      "items": [],
+      "progress_log": [
+        "<TIME> RUN STARTED manifest=runs/<RUNID>.manifest.json items=0 already_present=0 to_generate=0",
+        "<TIME> RUN INTERRUPTED 0/0 items done: SystemExit"
+      ]
+    }
+  }
 }

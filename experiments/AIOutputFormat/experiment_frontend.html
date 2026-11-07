@@ -50,12 +50,23 @@
         pre#output { width: 100%; height: 450px; padding: 12px; border: 1px solid #ddd; border-radius: 4px; font-family: Consolas, 'Monaco', monospace; font-size: 12px; line-height: 1.5; background: #fafafa; overflow: auto; white-space: pre-wrap; }
         .output-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
         .output-head label { font-size: 13px; color: #666; display: flex; gap: 6px; align-items: center; }
+        /* Unfinished-run notice (most recent run did not produce every output in its manifest) */
+        .notice { display: none; background: #fff8e1; border: 1px solid #ffcc80; color: #6d4c00; border-radius: 4px; padding: 12px 14px; margin-bottom: 24px; font-size: 14px; }
+        .notice p { margin-bottom: 6px; }
+        .notice .paths { font-family: Consolas, 'Monaco', monospace; font-size: 12px; color: #8a6d00; }
+        .notice summary { cursor: pointer; font-size: 13px; margin-top: 6px; }
+        .series { margin-top: 8px; max-height: 320px; overflow: auto; font-size: 12px; border-collapse: collapse; }
+        .series td { padding: 2px 8px 2px 0; vertical-align: middle; white-space: nowrap; }
+        .series .count { color: #8a6d00; text-align: right; }
+        .mark { display: inline-block; width: 10px; height: 10px; margin-right: 2px; border-radius: 2px; background: #e0e0e0; border: 1px solid #bdbdbd; }
+        .mark.done { background: #43a047; border-color: #2e7d32; }
     </style>
 </head>
 <body>
 <div class="container">
     <h1>Experiment Runner</h1>
     <p class="subtitle">Builds and runs an <code>experiment.py</code> command. Output files go to <code>results/</code>.</p>
+    <div class="notice" id="run-notice"></div>
 
     <div class="row">
         <div>
@@ -283,6 +294,7 @@ async function runExperiment() {
     if (!body.success) { setStatus('error', body.error); return; }
     $('output').textContent = '';
     nextLine = 0;
+    $('run-notice').style.display = 'none';  // this run supersedes the one the notice described
     setStatus('info', 'Running...');
     setRunning(true);
     startPolling();
@@ -315,9 +327,11 @@ async function poll() {
     if (s.running) {
         setStatus('info', `Running since ${s.started}: ${s.command}`);
     } else {
+        const wasPolling = pollTimer !== null;
         clearInterval(pollTimer);
         pollTimer = null;
         if (s.active) finishStatus(s);
+        if (wasPolling && s.active) refreshLastRun();  // a run just ended: show whether it left outputs missing
     }
 }
 
@@ -345,11 +359,73 @@ function wireEvents() {
         .then(() => setStatus('success', 'Command copied to clipboard.')));
 }
 
+/** "2026-11-06T23:45:27.123" -> "2026-11-06 23:45" */
+function shortTime(iso) {
+    return iso ? iso.replace('T', ' ').slice(0, 16) : 'unknown time';
+}
+
 function describeLastRun() {
     const last = options.last_run;
-    if (!last) { $('last-run-hint').textContent = 'No previous run recorded.'; return; }
+    if (!last) { $('last-run-hint').textContent = 'No previous run recorded.'; renderRunNotice(); return; }
     $('load-last').disabled = false;
-    $('last-run-hint').textContent = `From .experiment_last_run.json (${last.timestamp || 'unknown time'})`;
+    $('last-run-hint').textContent = `Form filled from the most recent run (started ${shortTime(last.timestamp)}, ` +
+        `.experiment_last_run.json). Click to restore it after editing.`;
+    renderRunNotice();
+}
+
+function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+}
+
+/** One table row per series: label, done/total, and a mark per output (green = file present). */
+function seriesTable(series) {
+    const table = el('table', 'series');
+    series.forEach(s => {
+        const row = table.insertRow();
+        row.insertCell().textContent = s.label;
+        const done = s.done.filter(Boolean).length;
+        const count = row.insertCell();
+        count.className = 'count';
+        count.textContent = `${done}/${s.done.length}`;
+        const marks = row.insertCell();
+        s.done.forEach((isDone, i) => {
+            const mark = el('span', isDone ? 'mark done' : 'mark');
+            mark.title = `iteration ${String(i + 1).padStart(2, '0')}: ${isDone ? 'output present' : 'missing'}`;
+            marks.appendChild(mark);
+        });
+    });
+    return table;
+}
+
+/** Warn when the most recent run left outputs from its manifest ungenerated (hidden while this server runs it). */
+function renderRunNotice() {
+    const box = $('run-notice'), st = options.last_run_status, last = options.last_run;
+    box.replaceChildren();
+    if (!st || !st.unfinished || st.running_here) { box.style.display = 'none'; return; }
+    const why = st.completed ? 'finished, but some outputs are missing' : 'did not finish';
+    box.appendChild(el('p', '', `Unfinished experiment: the most recent run (started ${shortTime(last.timestamp)}) ` +
+        `${why}. ${st.done} of ${st.total} outputs are present; ${st.missing} missing.`));
+    box.appendChild(el('p', '', 'The form below holds its settings. Run them with Restart unchecked to generate ' +
+        'only the missing outputs' + (st.completed ? '.' : ' (if it is still running from the command line, let it finish).')));
+    if (st.manifest) box.appendChild(el('p', 'paths', `Manifest: ${st.manifest}   Progress log: ${st.progress_log}`));
+    const details = el('details');
+    details.appendChild(el('summary', '', `Show all ${st.total} outputs by series`));
+    details.appendChild(seriesTable(st.series));
+    box.appendChild(details);
+    box.style.display = 'block';
+}
+
+/** Re-read the most recent run's status (after a run started here ends) without touching the form. */
+async function refreshLastRun() {
+    try {
+        const fresh = await (await fetch('/api/options')).json();
+        options.last_run = fresh.last_run;
+        options.last_run_status = fresh.last_run_status;
+        describeLastRun();
+    } catch (e) { /* server unreachable; status poll reports it */ }
 }
 
 async function init() {
@@ -365,6 +441,7 @@ async function init() {
     renderExperimentList();
     describeLastRun();
     wireEvents();
+    applyLastRun();  // default the form to the most recently started run (no-op if none)
     updatePreview();
     poll();          // reattach to a run already in progress
     startPolling();  // poll() stops the timer itself if nothing is running
