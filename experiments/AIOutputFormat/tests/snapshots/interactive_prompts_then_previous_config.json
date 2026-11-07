@@ -2,10 +2,10 @@
   "console": [
     [
       "exit=0",
-      "Available models: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, haiku55, llama318b, opus55, qwen38b, sonnet55",
+      "Available models: deepseekr1, gemma, gpt41mini, gpt4omini, haiku, haiku55, llama318b, opus55, qwen38b, sonnet55",
       "Enter model #1 (or press Enter to finish, or '0' for previous):  []: llama318b",
       "Enter model #2 (or press Enter to finish, or '0' for previous):  []: nosuchmodel",
-      "[experiment] [<TIME>] ERROR: Model 'nosuchmodel' not found. Available: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, haiku55, llama318b, opus55, qwen38b, sonnet55",
+      "[experiment] [<TIME>] ERROR: Model 'nosuchmodel' not found. Available: deepseekr1, gemma, gpt41mini, gpt4omini, haiku, haiku55, llama318b, opus55, qwen38b, sonnet55",
       "Enter model #2 (or press Enter to finish, or '0' for previous):  []: ",
       "",
       "======================================================================",
@@ -62,7 +62,7 @@
       "  Temperatures: 07",
       "  Format Hardness: hard",
       "",
-      "Available models: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, haiku55, llama318b, opus55, qwen38b, sonnet55",
+      "Available models: deepseekr1, gemma, gpt41mini, gpt4omini, haiku, haiku55, llama318b, opus55, qwen38b, sonnet55",
       "  0) Use previous: llama318b",
       "Enter model #1 (or press Enter to finish, or '0' for previous):  []: 0",
       "",
@@ -97,7 +97,7 @@
   "files": {
     "results/20260101000001-e1-p1-fh-llama318b-t07-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=314\ntemperature=0.7\ncafé",
     "results/20260101000001-e1.log": "Experiment Log\n==============\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: llama3.1:8b\nPrompt(s): p1.prompt\nFormat(s): json\nTemperature(s): 07\nIterations: 1\n\nFiles generated per combination (this run):\n  temperature 07, prompt p1.prompt: 1\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000001-e1-p1-fh-llama318b-t07-01.json\n\nTotal Files Generated: 1\nFiles with Non-ASCII Characters: 1\n\n\nExperiment Log (later run: resume or re-run)\n=============================================\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: llama3.1:8b\nPrompt(s): p1.prompt\nFormat(s): json\nTemperature(s): 07\nIterations: 1\n\nFiles generated per combination (this run):\n  temperature 07, prompt p1.prompt: 0\n\nNo files required UTF-8 encoding (all outputs contained only ASCII characters).\n\nTotal Files Generated: 0\nFiles with Non-ASCII Characters: 0\n",
-    "results/meta/20260101000001-e1-p1-fh-llama318b-t07-01.meta.json": "{\"responseComplete\": true}"
+    "results/meta/20260101000001-e1-p1-fh-llama318b-t07-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}"
   },
   "last_run": {
     "model": [

@@ -161,15 +161,24 @@ def get_all_models_with_colors() -> dict:
     return result
 
 
+def _is_retired(model_entry) -> bool:
+    """True for a models.json entry marked "retired": true (the provider no longer serves it)."""
+    return isinstance(model_entry, dict) and model_entry.get('retired', False)
+
+
 def get_available_models() -> dict:
-    """Get all configured model shortcuts grouped by provider."""
-    config = load_models_config()
+    """
+    Model shortcuts that can be run, grouped by provider: {provider: {shortcut: entry}}.
+
+    Retired models are left out, so the runner and web front-end no longer offer them.
+    Their entries stay in models.json so reports of existing results still find their
+    color and temperature support (get_model_color, model_supports_temperature).
+    """
     models = {}
-
-    for provider, provider_config in config.items():
+    for provider, provider_config in load_models_config().items():
         if 'models' in provider_config:
-            models[provider] = provider_config['models']
-
+            models[provider] = {shortcut: entry for shortcut, entry in provider_config['models'].items()
+                                if not _is_retired(entry)}
     return models
 
 

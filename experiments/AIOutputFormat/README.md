@@ -33,7 +33,8 @@ Edit `models.json` to add or modify model shortcuts. An optional top-level `sett
   "openai": {
     "supports_temperature": true,
     "models": {
-      "gpt4": { "name": "gpt-4.1-nano-2025-04-14", "color": "#74B9FF" }
+      "gpt41mini": { "name": "gpt-4.1-mini-2025-04-14", "color": "#2E8B57" },
+      "gpt35turbo": { "name": "gpt-3.5-turbo", "color": "#739922", "retired": true }
     }
   },
   "ollama": {
@@ -50,7 +51,9 @@ Edit `models.json` to add or modify model shortcuts. An optional top-level `sett
 
 Ollama requests are also sent with `"shift": false`: when a model's context window fills, it stops (marked incomplete, `length`) instead of discarding the oldest tokens, prompt first, and generating on. Without this, a model stuck repeating itself (seen with `llama3.1:8b` at temperature 0.1) never stops and each attempt runs to the request timeout.
 
-Per-model keys: `name` (the provider's model ID), `color` (report color), optional `timeout_seconds` (Ollama request timeout, default 600), and optional `effort` (Claude only: thinking effort `low`/`medium`/`high`/`xhigh`/`max`, sent as `output_config.effort` and recorded in each output's `results/meta/*.meta.json`). Set `effort` only on models that accept it (Claude 4.6 and later); Claude Haiku 4.5 rejects it.
+Per-model keys: `name` (the provider's model ID), `color` (report color), optional `timeout_seconds` (Ollama request timeout, default 600), and optional `retired` (`true` when the provider no longer serves the model: it is no longer offered for runs, but its entry stays so reports of existing results keep its color and temperature support), and optional `effort` (Claude only: thinking effort `low`/`medium`/`high`/`xhigh`/`max`, sent as `output_config.effort` and recorded in each output's `results/meta/*.meta.json`). Set `effort` only on models that accept it (Claude 4.6 and later); Claude Haiku 4.5 rejects it.
+
+Configured OpenAI models: `gpt41mini` (`gpt-4.1-mini-2025-04-14`) and `gpt4omini` (`gpt-4o-mini-2024-07-18`), pinned to dated snapshots so runs stay reproducible. `gpt35turbo` (`gpt-3.5-turbo`) and `gpt41nano` (`gpt-4.1-nano-2025-04-14`) are marked `retired`: OpenAI returns 404 "deprecated" for both as of 2026-11-06.
 
 Configured Claude models: `haiku` (Claude Haiku 4.5, kept for existing results), `haiku55`, `sonnet55`, `opus55` (Claude Haiku/Sonnet/Opus 5.5, all at effort `low` so they are compared under the same setting). Notes for Claude:
 

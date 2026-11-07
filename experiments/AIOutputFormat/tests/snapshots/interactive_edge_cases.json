@@ -2,7 +2,7 @@
   "console": [
     [
       "exit=0",
-      "Available models: deepseekr1, gemma, gpt35turbo, gpt41nano, haiku, haiku55, llama318b, opus55, qwen38b, sonnet55",
+      "Available models: deepseekr1, gemma, gpt41mini, gpt4omini, haiku, haiku55, llama318b, opus55, qwen38b, sonnet55",
       "Enter model #1 (or press Enter to finish, or '0' for previous):  []: 0",
       "[experiment] [<TIME>] ERROR: No previous configuration available",
       "Enter model #1 (or press Enter to finish, or '0' for previous):  []: haiku",
@@ -62,13 +62,13 @@
     "results/20260101000005-e1-p1-fs-claudehaiku4520251001-txx-01.yml": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=54\ntemperature=None",
     "results/20260101000006-e1-p1-fs-claudehaiku4520251001-txx-01.csv": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=53\ntemperature=None",
     "results/20260101000007-e1-p1-fs-claudehaiku4520251001-txx-01.html": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=47\ntemperature=None",
-    "results/meta/20260101000001-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
-    "results/meta/20260101000002-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
-    "results/meta/20260101000003-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
-    "results/meta/20260101000004-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
-    "results/meta/20260101000005-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
-    "results/meta/20260101000006-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
-    "results/meta/20260101000007-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}"
+    "results/meta/20260101000001-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}",
+    "results/meta/20260101000002-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}",
+    "results/meta/20260101000003-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}",
+    "results/meta/20260101000004-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}",
+    "results/meta/20260101000005-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}",
+    "results/meta/20260101000006-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}",
+    "results/meta/20260101000007-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}"
   },
   "last_run": {
     "model": [

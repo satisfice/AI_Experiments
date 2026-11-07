@@ -52,13 +52,23 @@
   "openai": {
     "supports_temperature": true,
     "models": {
+      "gpt41mini": {
+        "name": "gpt-4.1-mini-2025-04-14",
+        "color": "#2E8B57"
+      },
+      "gpt4omini": {
+        "name": "gpt-4o-mini-2024-07-18",
+        "color": "#20B2AA"
+      },
       "gpt41nano": {
         "name": "gpt-4.1-nano-2025-04-14",
-        "color": "#92D050"
+        "color": "#92D050",
+        "retired": true
       },
       "gpt35turbo": {
         "name": "gpt-3.5-turbo",
-        "color": "#739922"
+        "color": "#739922",
+        "retired": true
       }
     }
   }

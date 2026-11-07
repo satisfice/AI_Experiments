@@ -370,3 +370,11 @@ USER: Add shift false; make num_predict or its equivalent apply to all models. C
 CLAUDE: models.json gained a top-level "settings": {"max_output_tokens": 8192}. config.py: load_models_config() now returns provider sections only (all existing readers loop over providers); new load_models_file() (whole file, used by color_picker.py so saves keep "settings") and get_max_output_tokens(). providers.py: Ollama payload sends "shift": false and options.num_predict; OpenAI sends max_completion_tokens; Anthropic max_tokens uses the cap (replaces fixed ANTHROPIC_MAX_TOKENS = 16000). experiment.py records maxOutputTokens in each meta sidecar. Live checks: llama3.1:8b on a never-ending prompt at 0.1 stopped in 112s, incomplete, reason "length"; claude-haiku-5-5 OK; gpt-5-nano OK, and with a 20-token cap returned 0 chars (reasoning used the cap), reason "length". Both configured OpenAI models (gpt-3.5-turbo, gpt-4.1-nano-2025-04-14) now return 404 "deprecated" -- unrelated to this change. Code Health: providers 10->10, config 7.84->8.34, color_picker 7.98->7.98, experiment 10->10. README updated.
 
 ---
+
+## 2026-11-06 - Replace retired OpenAI models with gpt-4.1-mini and gpt-4o-mini
+
+USER: Replace the retired OpenAI models with gpt-4.1-mini and gpt-4o-mini. Chose to keep the retired entries, marked retired.
+
+CLAUDE: models.json adds gpt41mini (gpt-4.1-mini-2025-04-14) and gpt4omini (gpt-4o-mini-2024-07-18), pinned to dated snapshots; gpt35turbo and gpt41nano gain "retired": true and stay so reports of their 2,240 existing result files keep colors and temperature support. config.get_available_models() skips retired entries, so the runner and web front-end no longer offer them. Live check: both new models answered at temperature 0.1 with the output cap. Running the test suite showed 12 of 14 snapshot tests already failing since d95ac05 (maxOutputTokens added to meta files without running tests); all diffs verified as intended and snapshots re-recorded; 14/14 pass. Logged in claude_errors.log. README updated. config.py Code Health unchanged at 8.34.
+
+---

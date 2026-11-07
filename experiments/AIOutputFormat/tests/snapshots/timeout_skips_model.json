@@ -64,10 +64,10 @@
     "results/20260101000003-e1-p1-fs-claudehaiku4520251001-txx-01.txt": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=60\ntemperature=None",
     "results/20260101000004-e1-p2-fs-claudehaiku4520251001-txx-01.json": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=69\ntemperature=None\ncafé",
     "results/20260101000005-e1-p2-fs-claudehaiku4520251001-txx-01.txt": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=75\ntemperature=None",
-    "results/meta/20260101000002-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
-    "results/meta/20260101000003-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
-    "results/meta/20260101000004-e1-p2-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}",
-    "results/meta/20260101000005-e1-p2-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true}"
+    "results/meta/20260101000002-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}",
+    "results/meta/20260101000003-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}",
+    "results/meta/20260101000004-e1-p2-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}",
+    "results/meta/20260101000005-e1-p2-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}"
   },
   "last_run": {
     "model": [

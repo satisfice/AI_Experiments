@@ -77,10 +77,10 @@
     "results/20260101000002-e1-p1-fs-llama318b-t08-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.8\ncafé",
     "results/20260101000002-e1-p1-fs-llama318b-t08-02.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.8\ncafé",
     "results/20260101000002-e1.log": "Experiment Log\n==============\n\nTimestamp: 20260101000002\nExperiment: e1\nModel: llama3.1:8b\nPrompt(s): p1.prompt\nFormat(s): json\nTemperature(s): 08\nIterations: 1\n\nFiles generated per combination (this run):\n  temperature 08, prompt p1.prompt: 1\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000002-e1-p1-fs-llama318b-t08-01.json\n\nTotal Files Generated: 1\nFiles with Non-ASCII Characters: 1\n",
-    "results/meta/20260101000001-e1-p1-fs-llama318b-t01-01.meta.json": "{\"responseComplete\": true}",
-    "results/meta/20260101000001-e1-p1-fs-llama318b-t01-02.meta.json": "{\"responseComplete\": true}",
-    "results/meta/20260101000002-e1-p1-fs-llama318b-t08-01.meta.json": "{\"responseComplete\": true}",
-    "results/meta/20260101000002-e1-p1-fs-llama318b-t08-02.meta.json": "{\"responseComplete\": true}"
+    "results/meta/20260101000001-e1-p1-fs-llama318b-t01-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}",
+    "results/meta/20260101000001-e1-p1-fs-llama318b-t01-02.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}",
+    "results/meta/20260101000002-e1-p1-fs-llama318b-t08-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}",
+    "results/meta/20260101000002-e1-p1-fs-llama318b-t08-02.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192}"
   },
   "last_run": {
     "model": [
