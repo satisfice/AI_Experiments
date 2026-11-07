@@ -159,3 +159,27 @@ Incident type: Committed a behaviour change without running the existing test su
 Context: Commit d95ac05 (Ollama shift=false and shared max_output_tokens cap), 2026-11-06
 Description: d95ac05 added "maxOutputTokens" to every results/meta/*.meta.json sidecar. Claude Code ran live provider checks and the CodeScene gate but not the snapshot suite (python -m unittest discover -s tests), so 12 of 14 characterization tests were left failing on master. Found in the next task (replacing retired OpenAI models) when the suite was run.
 Resolution: Every snapshot difference was confirmed to be either the new maxOutputTokens field or the intended model-list change, then the snapshots were re-recorded (UPDATE_SNAPSHOTS=1); all 14 tests pass. Committed together with the OpenAI model change. Lesson: run the test suite before every commit that changes code, in addition to the Code Health gate.
+
+[Inference Stated as Fact] (noted by Michael): 2026-11-06 20:05
+Incident type: Unverified inference presented as an established finding
+Context: First diagnosis of the Llama hang, 2026-11-06 (~19:02)
+Description: Claude Code said the runaway Ollama request (task 101) was "almost certainly the retry" of iteration 2. It had inferred this from token counts and generation speed without checking the results folder. The iteration-2 retry had in fact succeeded in about 3 seconds (its output file was written at 18:59:58). Task 101 was a later iteration, which meant some iterations stopped normally and some looped, and the first answer hid that pattern.
+Resolution: Corrected two replies later after the file timestamps were checked. Lesson: check claims about which request or iteration is running against the evidence on disk (output files, timestamps) before stating them, or label them as inferences.
+
+[Inconclusive Test Design] (noted by Michael): 2026-11-06 20:05
+Incident type: Test did not reproduce the condition it was meant to probe
+Context: Live test of Ollama "shift": false and num_predict -2, 2026-11-06 (~19:15)
+Description: The first round of tests sent plain animals.prompt without the format instruction the runner appends. With no runaway, Llama stopped by itself after 66-85 tokens, the 256-token context never filled, and all three cases returned done_reason "stop". The round showed nothing about the options being tested and cost a model reload plus a second round.
+Resolution: Reran with a prompt built never to end (count upward forever), which filled the context and settled both questions. Lesson: before running a test, confirm its input actually triggers the condition under test (here, context exhaustion), for example by checking that the control case reaches the limit.
+
+[Stale Process State Assumed] (noted by Michael): 2026-11-06 20:05
+Incident type: Offered an action without checking the current state first
+Context: Llama hang diagnosis, 2026-11-06 (~19:05-19:12)
+Description: Claude Code offered to "stop the run now" based on log lines a few minutes old, without checking whether experiment.py was still running. When asked to stop it, the run had already ended (no experiment.py process; Ollama idle since about 19:10). Harmless here, but the offer rested on an unchecked assumption.
+Resolution: Process state was checked before acting and reported. Lesson: check live state (processes, Ollama /api/ps, latest log time) before offering or describing an action on a running job.
+
+[Code Health Gate Step Skipped] (noted by Michael): 2026-11-06 20:05
+Incident type: Partial compliance with the project's Code Health gate
+Context: Commit d95ac05 (Ollama shift=false and shared output cap), 2026-11-06
+Description: The folder CLAUDE.md requires code_health_review on every changed source file. Claude Code ran code_health_score on all four changed files but code_health_review only on config.py and color_picker.py, skipping providers.py and experiment.py on the grounds that both scored 10. The pre-commit safeguard passed, so nothing degraded, but step 1 of the gate was not followed as written. This happened in the same commit as the skipped test suite.
+Resolution: Logged. Lesson: run every step of the documented gate (review, score, safeguard) plus the test suite before each commit, even when a score suggests a step is unnecessary.
