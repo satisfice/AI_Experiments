@@ -1,4 +1,7 @@
 {
+  "settings": {
+    "max_output_tokens": 8192
+  },
   "ollama": {
     "supports_temperature": true,
     "models": {

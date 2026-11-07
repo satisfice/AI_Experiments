@@ -12,7 +12,7 @@ import urllib.error
 from dataclasses import dataclass
 from typing import Callable, Optional
 from dotenv import load_dotenv
-from config import get_model_effort, get_model_timeout
+from config import get_max_output_tokens, get_model_effort, get_model_timeout
 from utils import format_error, print_error
 
 # Load environment variables from .env file if it exists
@@ -99,11 +99,21 @@ class CallOptions:
 # ---------------------------------------------------------------------------
 
 def _ollama_payload(model_name: str, prompt: str, temperature: Optional[float]) -> dict:
-    """Request body for /api/generate; temperature goes in options when given."""
-    payload = {"model": model_name, "prompt": prompt, "stream": False}
+    """
+    Request body for /api/generate.
+
+    - shift=False: when the context window fills, stop with done_reason "length" instead of
+      discarding older tokens (the prompt first) and generating on. With shifting on, a model
+      stuck repeating itself never stops (seen with llama3.1:8b at temperature 0.1).
+    - options.num_predict: the shared output cap (thinking included), get_max_output_tokens().
+    - options.temperature: only when given, so None leaves the model's default.
+
+    Verified on Ollama 0.34.0: both limits return HTTP 200 with done_reason "length".
+    """
+    options = {"num_predict": get_max_output_tokens()}
     if temperature is not None:  # 0.0 is a real value, so test against None
-        payload["options"] = {"temperature": temperature}
-    return payload
+        options["temperature"] = temperature
+    return {"model": model_name, "prompt": prompt, "stream": False, "shift": False, "options": options}
 
 
 def _post_ollama(payload: dict, timeout: int) -> dict:
@@ -217,14 +227,12 @@ def _openai_send(client, model_name: str, prompt: str, extra: dict) -> tuple:
     response = client.chat.completions.create(
         model=model_name,
         messages=[{"role": "user", "content": prompt}],
+        max_completion_tokens=get_max_output_tokens(),  # max_tokens is deprecated; counts reasoning tokens
         timeout=600,
         **extra
     )
     choice = response.choices[0]
     return _completion("OpenAI", choice.message.content, choice.finish_reason, "stop")
-
-
-ANTHROPIC_MAX_TOKENS = 16000  # thinking counts against this; reference default for non-streaming calls
 
 
 def anthropic_kwargs(model_name: str) -> dict:
@@ -247,7 +255,7 @@ def _anthropic_send(client, model_name: str, prompt: str, extra: dict) -> tuple:
     # (stop_reason "refusal") instead.
     response = client.messages.create(
         model=model_name,
-        max_tokens=ANTHROPIC_MAX_TOKENS,
+        max_tokens=get_max_output_tokens(),  # shared cap; thinking counts against it
         messages=[{"role": "user", "content": prompt}],
         **extra
     )

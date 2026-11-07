@@ -7,7 +7,7 @@ Allows users to assign and customize colors for each model.
 import json
 import click
 from pathlib import Path
-from config import get_all_models_with_colors, load_models_config
+from config import get_all_models_with_colors, load_models_config, load_models_file
 
 
 def hex_to_rgb(hex_color: str) -> tuple:
@@ -110,7 +110,7 @@ def main():
     click.echo("=" * 60)
 
     config_path = Path(__file__).parent / 'models.json'
-    config = load_models_config()
+    config = load_models_file()  # whole file, so saving keeps the "settings" section
     all_models = get_all_models_with_colors()
 
     # Display current colors

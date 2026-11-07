@@ -16,10 +16,13 @@ A system for running prompts through LLMs in batch mode and generating outputs i
 
 ### Models
 
-Edit `models.json` to add or modify model shortcuts. Each provider entry has a `supports_temperature` flag and a `models` map of shortcut to model details:
+Edit `models.json` to add or modify model shortcuts. An optional top-level `settings` section holds run-wide settings; every other top-level key is a provider, with a `supports_temperature` flag and a `models` map of shortcut to model details:
 
 ```json
 {
+  "settings": {
+    "max_output_tokens": 8192
+  },
   "anthropic": {
     "supports_temperature": false,
     "models": {
@@ -43,12 +46,16 @@ Edit `models.json` to add or modify model shortcuts. Each provider entry has a `
 }
 ```
 
+`settings.max_output_tokens` (default 8192) caps the output of every model, so all providers run under the same limit: it is sent as Ollama `options.num_predict`, OpenAI `max_completion_tokens` and Anthropic `max_tokens`, and recorded as `maxOutputTokens` in each output's `results/meta/*.meta.json`. Thinking/reasoning tokens count against it on every provider (Claude 5.5, `deepseek-r1`, `qwen3`, OpenAI reasoning models), so a low cap can leave a thinking model with little or no answer text. A reply that hits the cap is saved and marked incomplete (`incompleteReason` `length` for Ollama and OpenAI, `max_tokens` for Anthropic). Token counts differ between tokenizers, so the same cap is roughly, not exactly, the same length of text on different models.
+
+Ollama requests are also sent with `"shift": false`: when a model's context window fills, it stops (marked incomplete, `length`) instead of discarding the oldest tokens, prompt first, and generating on. Without this, a model stuck repeating itself (seen with `llama3.1:8b` at temperature 0.1) never stops and each attempt runs to the request timeout.
+
 Per-model keys: `name` (the provider's model ID), `color` (report color), optional `timeout_seconds` (Ollama request timeout, default 600), and optional `effort` (Claude only: thinking effort `low`/`medium`/`high`/`xhigh`/`max`, sent as `output_config.effort` and recorded in each output's `results/meta/*.meta.json`). Set `effort` only on models that accept it (Claude 4.6 and later); Claude Haiku 4.5 rejects it.
 
 Configured Claude models: `haiku` (Claude Haiku 4.5, kept for existing results), `haiku55`, `sonnet55`, `opus55` (Claude Haiku/Sonnet/Opus 5.5, all at effort `low` so they are compared under the same setting). Notes for Claude:
 
 - Claude models accept no `temperature` (Anthropic API version 2026-10-21 rejects it on every model), so `supports_temperature` stays `false`; a temperature that reaches the Anthropic provider is refused with an error rather than silently dropped.
-- The 5.5 models think before answering (Opus 5.5 cannot turn this off; effort is the only control). Only the answer text is saved; thinking counts against the 16,000-token `max_tokens` cap.
+- The 5.5 models think before answering (Opus 5.5 cannot turn this off; effort is the only control). Only the answer text is saved; thinking counts against the `settings.max_output_tokens` cap (sent as `max_tokens`; it was a fixed 16,000 before 2026-11-06).
 - Server-side refusal fallbacks are deliberately not used, since they would let another model answer under this model's name. A declined request is saved and marked incomplete (`"incompleteReason": "refusal"` in its meta file).
 
 Use `color_picker.py` to interactively assign or randomize colors instead of editing `models.json` by hand.

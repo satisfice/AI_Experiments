@@ -362,3 +362,11 @@ USER: Asked why the runner hangs on Llama, why Llama itself times out, and about
 CLAUDE: ollama_serve.log showed llama3.1:8b in a runaway generation (6,000+ tokens, repeated context shifts with n_keep=4/5) on animals_big at temp 0.1 with repeat_penalty 1.0. The prompt has no stopping point, near-greedy sampling locks into repetition, and context shift discards the instructions, so the end token never wins. Each attempt hits the 300s timeout; 4 attempts per iteration. Became visible after commit 702cd10 made t01 really send 0.1. The run had already ended (Ollama idle since about 19:10) when asked to stop it. Live test on Ollama 0.34.0, num_ctx=256, never-ending counting prompt: "shift": false -> HTTP 200, done_reason "length", stopped at exactly num_ctx (37+219 tokens) in 16.5s, no error; num_predict=-2 -> did not fill-and-stop, shifted context and stopped at 2,560 tokens (10x num_ctx), done_reason "length"; num_predict=600 -> stopped at 600, done_reason "length". With the plain animals prompt (no format instruction) Llama stopped on its own, so that first test round was inconclusive. No project code changed.
 
 ---
+
+## 2026-11-06 - Ollama shift=false and a shared output-token cap for all models
+
+USER: Add shift false; make num_predict or its equivalent apply to all models. Chose a cap of 8192, set in models.json only.
+
+CLAUDE: models.json gained a top-level "settings": {"max_output_tokens": 8192}. config.py: load_models_config() now returns provider sections only (all existing readers loop over providers); new load_models_file() (whole file, used by color_picker.py so saves keep "settings") and get_max_output_tokens(). providers.py: Ollama payload sends "shift": false and options.num_predict; OpenAI sends max_completion_tokens; Anthropic max_tokens uses the cap (replaces fixed ANTHROPIC_MAX_TOKENS = 16000). experiment.py records maxOutputTokens in each meta sidecar. Live checks: llama3.1:8b on a never-ending prompt at 0.1 stopped in 112s, incomplete, reason "length"; claude-haiku-5-5 OK; gpt-5-nano OK, and with a 20-token cap returned 0 chars (reasoning used the cap), reason "length". Both configured OpenAI models (gpt-3.5-turbo, gpt-4.1-nano-2025-04-14) now return 404 "deprecated" -- unrelated to this change. Code Health: providers 10->10, config 7.84->8.34, color_picker 7.98->7.98, experiment 10->10. README updated.
+
+---

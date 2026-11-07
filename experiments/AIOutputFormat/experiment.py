@@ -18,8 +18,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import click
 
-from config import (VALID_FORMATS, get_available_models, get_format_instruction, get_model_effort, get_model_timeout,
-                    model_supports_temperature, parse_temperature, resolve_model_name)
+from config import (VALID_FORMATS, get_available_models, get_format_instruction, get_max_output_tokens,
+                    get_model_effort, get_model_timeout, model_supports_temperature, parse_temperature,
+                    resolve_model_name)
 from ollama_service import ensure_ollama_running
 from providers import CallOptions, generate, get_provider, invoke_ollama, reinitialize_ollama_model
 from utils import format_error
@@ -250,11 +251,12 @@ def generate_with_retries(job: FormatJob, prompt: str, iteration: int) -> Genera
 
 
 def write_meta_sidecar(filename: str, generation: Generation, effort: Optional[str]) -> None:
-    """Write results/meta/<stem>.meta.json: whether the response was complete, and the
-    thinking effort sent (only for models with an "effort" setting in models.json)."""
+    """Write results/meta/<stem>.meta.json: whether the response was complete, the output-token
+    cap sent (settings.max_output_tokens), and the thinking effort sent (only for models with
+    an "effort" setting in models.json)."""
     meta_dir = Path("results") / "meta"
     meta_dir.mkdir(exist_ok=True)
-    meta = {"responseComplete": generation.response_complete}
+    meta = {"responseComplete": generation.response_complete, "maxOutputTokens": get_max_output_tokens()}
     if not generation.response_complete and generation.incomplete_reason:
         meta["incompleteReason"] = generation.incomplete_reason
     if effort:

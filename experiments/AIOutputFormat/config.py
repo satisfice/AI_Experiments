@@ -36,11 +36,30 @@ def sanitize_model_name(model_name: str) -> str:
     return result
 
 
-def load_models_config():
-    """Load model shortcuts from models.json."""
+SETTINGS_KEY = "settings"         # models.json section for run-wide settings; every other top-level key is a provider
+DEFAULT_MAX_OUTPUT_TOKENS = 8192  # used when models.json has no settings.max_output_tokens
+
+
+def load_models_file() -> dict:
+    """Whole models.json, including the "settings" section. For tools that write the file back."""
     config_path = os.path.join(os.path.dirname(__file__), 'models.json')
     with open(config_path, 'r') as f:
         return json.load(f)
+
+
+def load_models_config() -> dict:
+    """Provider sections of models.json ({provider: {supports_temperature, models}}), without "settings"."""
+    return {key: value for key, value in load_models_file().items() if key != SETTINGS_KEY}
+
+
+def get_max_output_tokens() -> int:
+    """
+    Output-token cap sent to every model: settings.max_output_tokens in models.json.
+
+    Sent as Ollama options.num_predict, OpenAI max_completion_tokens and Anthropic
+    max_tokens. Thinking/reasoning tokens count against it on every provider.
+    """
+    return load_models_file().get(SETTINGS_KEY, {}).get('max_output_tokens', DEFAULT_MAX_OUTPUT_TOKENS)
 
 
 def resolve_model_name(model_shortcut: str) -> str:
