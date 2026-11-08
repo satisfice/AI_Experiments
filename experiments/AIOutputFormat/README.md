@@ -225,7 +225,11 @@ Parse all generated output files and create results.json containing items extrac
 python summarize.py [OPTIONS]
 ```
 
+summarize.py works on one **target folder**, `results/` unless `-t` names another. It reads the output files there (and their `meta/` sidecars) and writes `results.json`, `quality.json` (when there are quality issues), `unique_items.txt` and `unique_source_items.txt` to the same folder. To summarize a chosen subset without touching `results/`, copy those output files (with their `meta/*.meta.json` files, if you want the incomplete-response flags) into a folder of their own and pass it with `-t`.
+
 **Parameters:**
+
+- `-t, --target DIRECTORY`: Folder to read output files from and write the summary files to (default `results`). It must exist; summarize.py exits with an error naming it otherwise.
 
 - `--filter TEXT`: Filter files by string in filename (legacy)
 - `--model TEXT`: Filter to include ONLY this model
@@ -238,12 +242,18 @@ python summarize.py [OPTIONS]
 - `-a, --analysis`: Generate data analysis report by model and temperature (default on)
 - `--no-prompt`: Skip interactive prompting (use defaults or CLI args only)
 - `-v, --verbose`: Show detailed summary output
+- `-h, --help`: Show the options and exit
 
 **Examples:**
 
 Consolidate all files with analysis:
 ```bash
 python summarize.py -a
+```
+
+Summarize the files in another folder, writing results.json etc. there:
+```bash
+python summarize.py -t subsets/animals_2611_t08 --no-prompt
 ```
 
 Filter to specific experiment:
@@ -280,9 +290,11 @@ python generate_report.py -i <results.json> -o <report.html>
 
 **Parameters:**
 
-- `--experiment TEXT`: Filter to one experiment name (optional). Output: `results/report_{experiment}.html`
-- `-i, --input`: Path to results.json file (default: results/results.json)
-- `-o, --output`: Output HTML report path (default: results/report.html, or results/report_{experiment}.html if --experiment is set)
+- `--experiment TEXT`: Filter to one experiment name (optional). Output: `TARGET/report_{experiment}.html`
+- `-t, --target DIRECTORY`: Folder holding summarize.py's output (`results.json`, `quality.json`); the report is written there too (default `results`). Use the same folder as `summarize.py -t`.
+- `-i, --input`: Path to results.json file (default: TARGET/results.json); overrides `-t` for the input. `quality.json` is read from the same folder as this file.
+- `-o, --output`: Output HTML report path (default: TARGET/report.html, or TARGET/report_{experiment}.html if --experiment is set); overrides `-t` for the output
+- `-h, --help`: Show the options and exit
 
 **Viewing the report:**
 
@@ -304,6 +316,37 @@ Custom output:
 ```bash
 python generate_report.py -i results/results.json -o reports/analysis.html
 ```
+
+Report on a folder summarized with `summarize.py -t`:
+```bash
+python generate_report.py -t subsets/animals_2611_t08
+```
+
+### summarize_server.py (Summarize Results web front-end)
+
+```bash
+python summarize_server.py
+```
+
+Serves a browser front-end at http://localhost:5000 that runs `summarize.py --no-prompt -v` with the experiments, excluded models and temperature chosen there. No command-line parameters.
+
+- **Target folder** (default `results`, relative to the project folder) is passed to summarize.py as `-t`. The checkboxes list the experiments, prompts, hardness values, models and temperatures found in that folder; after changing it, press **Reload**. A folder that does not exist is reported under the field.
+- The form's settings, including the target folder, are saved in `results/summarize_config.json` regardless of the target.
+
+### results_to_csv.py, results_to_csv_by_format.py, results_to_html.py, results_to_html_by_format.py, results_to_html_by_format_pct.py
+
+Tabulate the items in a results.json: animals as rows, prompts (`*_csv.py`, `results_to_html.py`) or formats (`*_by_format*.py`) as columns. Each writes its file (`animals_by_prompt.csv`, `animals_by_format.csv`, `animals_by_prompt.html`, `animals_by_format.html`, `animals_by_format_pct.html`) next to the results.json it read.
+
+```bash
+python results_to_html.py -t results
+python results_to_csv.py path/to/results.json
+```
+
+**Parameters (all five):**
+
+- `RESULTS_FILE` (optional): Path to results.json (default: `results.json` in the current folder)
+- `-t, --target DIRECTORY`: Use `DIRECTORY/results.json` (the folder `summarize.py -t` wrote to). Cannot be combined with `RESULTS_FILE`.
+- `-h, --help`: Show the options and exit
 
 ### format_runner.py
 
@@ -405,6 +448,8 @@ Logs written before 2026-11-05 describe only the **last** temperature/prompt com
    ```bash
    python generate_report.py
    ```
+
+To work on a subset of outputs in a separate folder, pass the same `-t FOLDER` to `summarize.py`, `generate_report.py` and the `results_to_*.py` scripts.
 
 ## Tests
 

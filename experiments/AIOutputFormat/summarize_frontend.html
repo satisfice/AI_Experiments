@@ -118,6 +118,11 @@
             border-radius: 4px;
             font-size: 14px;
         }
+        .target-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 30px; }
+        .target-row label { font-size: 16px; font-weight: 600; color: #333; }
+        .target-row input { flex: 1 1 240px; padding: 8px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; }
+        .target-note { width: 100%; font-size: 13px; color: #666; }
+        .target-note.missing { color: #d32f2f; }
         .status.loading { background: #e3f2fd; color: #1976d2; }
         .status.success { background: #e8f5e9; color: #388e3c; }
         .status.error { background: #ffebee; color: #d32f2f; }
@@ -126,6 +131,14 @@
 <body>
     <div class="container">
         <h1>Summarize Results</h1>
+
+        <div class="target-row">
+            <label for="targetDir">Target folder</label>
+            <input type="text" id="targetDir" value="results" placeholder="results"
+                   title="Folder summarize.py reads result files from and writes results.json etc. to (-t); relative to the project folder">
+            <button class="secondary" onclick="reloadValues()">Reload</button>
+            <div class="target-note" id="targetNote"></div>
+        </div>
 
         <div class="row">
             <div class="section">
@@ -172,12 +185,40 @@
     <script>
         let availableData = { experiments: [], models: [], temperatures: [], prompts: [], hardness_values: [] };
 
+        // Target folder (summarize.py -t); empty means results.
+        function targetValue() {
+            return document.getElementById('targetDir').value.trim() || 'results';
+        }
+
+        // Load the experiments, models, etc. found in the target folder and redraw the checkboxes.
+        async function fetchAvailableValues() {
+            const response = await fetch('/api/available-values?target=' + encodeURIComponent(targetValue()));
+            availableData = await response.json();
+            renderCheckboxes();
+            const note = document.getElementById('targetNote');
+            note.textContent = availableData.target_exists
+                ? `Reading result files from and writing summary files to ${availableData.target}`
+                : `Folder not found: ${availableData.target}`;
+            note.className = availableData.target_exists ? 'target-note' : 'target-note missing';
+        }
+
+        async function reloadValues() {
+            try {
+                await fetchAvailableValues();
+                await loadDefaults();
+            } catch (error) {
+                showStatus(`Failed to load values from ${targetValue()}: ${error.message}`, 'error');
+            }
+        }
+
         async function initPage() {
             try {
-                const response = await fetch('/api/available-values');
-                availableData = await response.json();
+                const config = await (await fetch('/api/config')).json();
+                if (config.target) {
+                    document.getElementById('targetDir').value = config.target;
+                }
+                await fetchAvailableValues();
                 await loadDefaults();
-                renderCheckboxes();
             } catch (error) {
                 showStatus('Failed to load data', 'error');
             }
@@ -268,6 +309,7 @@
                 const temperatures = getSelectedCheckboxes('temperatures');
 
                 const config = {
+                    target: targetValue(),
                     experiments,
                     exclude_model: modelsToExclude,
                     temperatures
@@ -311,6 +353,7 @@
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
+                        target: targetValue(),
                         experiments,
                         prompts,
                         hardness_values: hardnessValues,
@@ -325,7 +368,7 @@
 
                 // Save config
                 if (data.success) {
-                    await saveConfig({ experiments, prompts, hardness_values: hardnessValues, exclude_model: modelsToExclude, temperatures });
+                    await saveConfig({ target: targetValue(), experiments, prompts, hardness_values: hardnessValues, exclude_model: modelsToExclude, temperatures });
                 }
             } catch (error) {
                 output.value = `Error: ${error.message}`;

@@ -115,6 +115,24 @@
     "run1": {
       "items": [
         [
+          "llama318b/e1/p1/fs/json/t01/01",
+          false
+        ],
+        [
+          "llama318b/e1/p1/fs/json/t01/02",
+          false
+        ]
+      ],
+      "progress_log": [
+        "<TIME> RUN STARTED manifest=runs/<RUNID>.manifest.json items=2 already_present=0 to_generate=2",
+        "<TIME> DONE [1/2] llama318b/e1/p1/fs/json/t01/01 -> 20260101000001-e1-p1-fs-llama318b-t01-01.json (complete)",
+        "<TIME> DONE [2/2] llama318b/e1/p1/fs/json/t01/02 -> 20260101000001-e1-p1-fs-llama318b-t01-02.json (complete)",
+        "<TIME> RUN COMPLETE 2/2 items done"
+      ]
+    },
+    "run2": {
+      "items": [
+        [
           "llama318b/e1/p1/fs/json/t08/01",
           false
         ]
@@ -125,7 +143,7 @@
         "<TIME> RUN COMPLETE 1/1 items done"
       ]
     },
-    "run2": {
+    "run3": {
       "items": [
         [
           "llama318b/e1/p1/fs/json/t01/01",
@@ -148,24 +166,6 @@
         "<TIME> RUN STARTED manifest=runs/<RUNID>.manifest.json items=4 already_present=3 to_generate=1",
         "<TIME> DONE [4/4] llama318b/e1/p1/fs/json/t08/02 -> 20260101000002-e1-p1-fs-llama318b-t08-02.json (complete)",
         "<TIME> RUN COMPLETE 4/4 items done"
-      ]
-    },
-    "run3": {
-      "items": [
-        [
-          "llama318b/e1/p1/fs/json/t01/01",
-          false
-        ],
-        [
-          "llama318b/e1/p1/fs/json/t01/02",
-          false
-        ]
-      ],
-      "progress_log": [
-        "<TIME> RUN STARTED manifest=runs/<RUNID>.manifest.json items=2 already_present=0 to_generate=2",
-        "<TIME> DONE [1/2] llama318b/e1/p1/fs/json/t01/01 -> 20260101000001-e1-p1-fs-llama318b-t01-01.json (complete)",
-        "<TIME> DONE [2/2] llama318b/e1/p1/fs/json/t01/02 -> 20260101000001-e1-p1-fs-llama318b-t01-02.json (complete)",
-        "<TIME> RUN COMPLETE 2/2 items done"
       ]
     }
   }

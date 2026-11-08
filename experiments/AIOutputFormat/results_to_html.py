@@ -2,7 +2,6 @@
 """Parse results.json and create an interactive HTML table with sortable columns."""
 
 import json
-import sys
 from pathlib import Path
 from collections import defaultdict
 
@@ -289,5 +288,6 @@ def generate_html(animals, prompts, counts):
     return html
 
 if __name__ == "__main__":
-    results_file = sys.argv[1] if len(sys.argv) > 1 else "results.json"
+    from cli_helpers import results_json_from_args
+    results_file = results_json_from_args(__doc__)
     parse_results_json(results_file)

@@ -20,8 +20,9 @@ from process_single_file import (
 from data_models import Trial, QualityContext, AggregationState, TrialKey
 from cli_helpers import matches_model_pattern
 
-RESULTS_DIR = Path("results")
-META_DIR = RESULTS_DIR / "meta"
+# Result files are read from options.target_dir (results/ unless summarize.py -t is given);
+# each file's sidecar is <that folder>/meta/<file stem>.meta.json.
+META_SUBDIR = "meta"
 SKIP_EXTENSIONS = {".xlsx", ".log"}
 SKIP_PATTERNS = {"results.json", "quality.json", "unique_items.txt", "unique_source_items.txt", "spreadsheet.csv"}
 
@@ -234,8 +235,8 @@ def _merge_format_issues(metadata: dict, parser_quality_issues: List[str]) -> No
 
 
 def _merge_sidecar_metadata(file_path: Path, metadata: dict) -> None:
-    """Load and merge metadata from sidecar .meta.json file if it exists."""
-    meta_path = META_DIR / (file_path.stem + ".meta.json")
+    """Load and merge metadata from the sidecar meta/<stem>.meta.json next to file_path, if it exists."""
+    meta_path = file_path.parent / META_SUBDIR / (file_path.stem + ".meta.json")
     if not meta_path.exists():
         return
 
@@ -368,14 +369,14 @@ def collect_trials(
     options,
     state: AggregationState
 ) -> Tuple[List[Trial], int]:
-    """Scan result files and load them as Trial objects.
+    """Scan the result files in options.target_dir and load them as Trial objects.
 
     Returns (trials, file_count).
     Tracks skipped files and reports progress."""
     trials = []
     file_count = 0
 
-    for file_path in sorted(RESULTS_DIR.iterdir()):
+    for file_path in sorted(options.target_dir.iterdir()):
         try:
             trial, skip_reason = create_trial_from_file(file_path, max_item_length, options)
 

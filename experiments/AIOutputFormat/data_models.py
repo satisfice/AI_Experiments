@@ -4,7 +4,12 @@
 Separated to avoid circular imports."""
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import NamedTuple, Optional, List
+
+# Default folder summarize.py reads result files from and writes its summary files to
+# (overridden with --target/-t; generate_report.py and results_to_*.py use the same default).
+DEFAULT_TARGET_DIR = Path("results")
 
 
 class TrialKey(NamedTuple):
@@ -186,6 +191,7 @@ class ReportOptions:
     file_count: int
     analysis: bool
     verbose: bool
+    target_dir: Path = DEFAULT_TARGET_DIR   # folder the summary files are written to
 
 
 @dataclass
@@ -202,3 +208,4 @@ class SummarizeFilters:
     analysis: bool = False                   # Whether to generate the analysis report
     exclude_model: Optional[tuple] = None    # Model name patterns to EXCLUDE (e.g., ("gpt4", "llama*"))
     verbose: bool = False                    # Show detailed summary output; skipped files always shown
+    target_dir: Path = DEFAULT_TARGET_DIR    # Folder read for result files (and meta/) and written with summary files

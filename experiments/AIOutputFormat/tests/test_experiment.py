@@ -150,10 +150,19 @@ class ExperimentCharacterizationTest(unittest.TestCase):
             last_run["manifest"] = "\n".join(self.normalize(last_run["manifest"]))
         return last_run
 
+    @staticmethod
+    def run_order(manifest_path):
+        """Sort key putting runs in start order. Runs started within one second are
+        YYYYMMDDHHMMSS, YYYYMMDDHHMMSS-2, ... (run_manifest.new_run_id); a plain name sort
+        would put "-2.manifest.json" before ".manifest.json"."""
+        base, _, suffix = manifest_path.name.split(".")[0].partition("-")
+        return base, int(suffix or 1)
+
     def observed_runs(self):
         """Each run's manifest items (id, present_at_start) and progress log, in start order."""
         runs = {}
-        for n, manifest_path in enumerate(sorted((self.tmp / "runs").glob("*.manifest.json")), 1):
+        manifests = sorted((self.tmp / "runs").glob("*.manifest.json"), key=self.run_order)
+        for n, manifest_path in enumerate(manifests, 1):
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             log_path = self.tmp / manifest["progress_log"]
             runs[f"run{n}"] = {

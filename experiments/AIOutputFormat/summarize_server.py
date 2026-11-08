@@ -11,10 +11,20 @@ from flask import Flask, jsonify, request, send_file
 sys.path.insert(0, str(Path(__file__).parent))
 
 from cli_helpers import collect_available_values
+from data_models import DEFAULT_TARGET_DIR
 
 app = Flask(__name__, static_folder=None)
-RESULTS_DIR = Path("results")
-CONFIG_FILE = RESULTS_DIR / "summarize_config.json"
+PROJECT_DIR = Path(__file__).parent
+# The front-end's saved settings (including its target folder) always live in results/.
+CONFIG_FILE = PROJECT_DIR / DEFAULT_TARGET_DIR / "summarize_config.json"
+
+
+def resolve_target(value) -> Path:
+    """The target folder named by the front-end (summarize.py -t), relative to the project folder.
+
+    Empty or missing means results/."""
+    target = Path(value) if value else DEFAULT_TARGET_DIR
+    return target if target.is_absolute() else PROJECT_DIR / target
 
 
 def load_config():
@@ -30,7 +40,7 @@ def load_config():
 
 def save_config(config):
     """Save config to summarize_config.json."""
-    RESULTS_DIR.mkdir(exist_ok=True)
+    CONFIG_FILE.parent.mkdir(exist_ok=True)
     with open(CONFIG_FILE, 'w') as f:
         json.dump(config, f, indent=2)
 
@@ -38,47 +48,43 @@ def save_config(config):
 @app.route('/')
 def index():
     """Serve the frontend HTML."""
-    with open(Path(__file__).parent / "summarize_frontend.html", 'r') as f:
+    with open(PROJECT_DIR / "summarize_frontend.html", 'r') as f:
         return f.read()
 
 
-def get_format_prompts_and_hardness():
-    """Extract available prompts and format hardness values from results files.
-    Returns: (prompts_set, hardness_set)
-    where prompts_set is a sorted list of unique prompts,
-    and hardness_set is a sorted list of unique hardness values."""
-    prompts = set()
-    hardness_values = set()
-
-    if not RESULTS_DIR.exists():
-        return sorted(prompts), sorted(hardness_values)
-
+def _filename_metadata(file_path: Path) -> dict:
+    """Metadata parsed from a result file's name, or {} for other files."""
     from process_single_file import parse_filename_metadata
 
-    for file_path in RESULTS_DIR.iterdir():
-        if not file_path.is_file() or file_path.name.startswith('.'):
-            continue
-        try:
-            metadata = parse_filename_metadata(file_path.name)
-            if metadata:
-                prompt = metadata.get("prompt")
-                hardness = metadata.get("formatHardness")
-                if prompt:
-                    prompts.add(prompt)
-                if hardness:
-                    hardness_values.add(hardness)
-        except Exception:
-            pass
+    if not file_path.is_file() or file_path.name.startswith('.'):
+        return {}
+    try:
+        return parse_filename_metadata(file_path.name) or {}
+    except Exception:
+        return {}
 
+
+def get_format_prompts_and_hardness(target_dir: Path):
+    """Extract available prompts and format hardness values from the result files in target_dir.
+    Returns: (prompts, hardness_values), each a sorted list of unique values."""
+    if not target_dir.is_dir():
+        return [], []
+    metadata_list = [_filename_metadata(file_path) for file_path in target_dir.iterdir()]
+    prompts = {m["prompt"] for m in metadata_list if m.get("prompt")}
+    hardness_values = {m["formatHardness"] for m in metadata_list if m.get("formatHardness")}
     return sorted(prompts), sorted(hardness_values)
 
 
 @app.route('/api/available-values')
 def available_values():
-    """Get available experiments, models, temperatures, prompts, and format hardness values."""
-    experiments, models, temperatures = collect_available_values()
-    prompts, hardness_values = get_format_prompts_and_hardness()
+    """Get available experiments, models, temperatures, prompts, and format hardness values
+    from the result files in the target folder (?target=FOLDER, default results)."""
+    target_dir = resolve_target(request.args.get("target"))
+    experiments, models, temperatures = collect_available_values(target_dir)
+    prompts, hardness_values = get_format_prompts_and_hardness(target_dir)
     return jsonify({
+        "target": str(target_dir),
+        "target_exists": target_dir.is_dir(),
         "experiments": experiments,
         "models": models,
         "temperatures": [str(t) for t in temperatures],
@@ -126,13 +132,14 @@ def summarize():
         except (ValueError, IndexError):
             pass
 
+    cmd.extend(["--target", str(resolve_target(params.get("target")))])
     cmd.append("--no-prompt")
     cmd.append("-v")
 
     try:
         result = subprocess.run(
             cmd,
-            cwd=Path(__file__).parent,
+            cwd=PROJECT_DIR,
             capture_output=True,
             text=True,
             timeout=120

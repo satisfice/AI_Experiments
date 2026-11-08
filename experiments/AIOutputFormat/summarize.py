@@ -34,15 +34,9 @@ from trial_loading import (
 )
 from data_models import (
     TrialKey, QualityContext, Trial, TrialSet, AggregationState,
-    QualityAnalysisResults, ReportOptions, ReportContext, SummarizeFilters
+    QualityAnalysisResults, ReportOptions, ReportContext, SummarizeFilters, DEFAULT_TARGET_DIR
 )
 
-RESULTS_DIR = Path("results")
-META_DIR = RESULTS_DIR / "meta"
-RESULTS_FILE = RESULTS_DIR / "results.json"
-QUALITY_FILE = RESULTS_DIR / "quality.json"
-UNIQUE_ITEMS_FILE = RESULTS_DIR / "unique_items.txt"
-UNIQUE_SOURCE_ITEMS_FILE = RESULTS_DIR / "unique_source_items.txt"
 
 # Map file extensions to format types
 FORMAT_MAP = {
@@ -404,15 +398,19 @@ def _create_aggregation_state(consolidated, quality_issues_output, quality_issue
 
 def summarize_results(options):
     """
-    Read all result files by type, parse items, and summarize into a single JSON.
+    Read all result files in options.target_dir by type, parse items, and summarize into a
+    single JSON (results.json) plus quality.json and the unique-items files, written to the
+    same folder.
     Structure: {filetype: [{filename: str, items: [...]}, ...], ...}
 
     Args:
         options: SummarizeFilters instance (see its field comments for details).
     """
-    if not RESULTS_DIR.exists():
-        click.echo(format_error("summarize", f"{RESULTS_DIR} directory not found"), err=True)
+    target_dir = options.target_dir
+    if not target_dir.is_dir():
+        click.echo(format_error("summarize", f"Target folder not found: {target_dir}"), err=True)
         return False
+    click.echo(f"Target folder: {target_dir} (reading result files, writing summary files)")
 
     # Initialize data structures
     consolidated = defaultdict(list)
@@ -442,7 +440,8 @@ def summarize_results(options):
         quality_issues_dict=quality_issues_dict,
         format_consistency=format_consistency
     )
-    report_options = ReportOptions(file_count=file_count, analysis=options.analysis, verbose=options.verbose)
+    report_options = ReportOptions(file_count=file_count, analysis=options.analysis, verbose=options.verbose,
+                                   target_dir=target_dir)
     return _write_results_and_reports(state, quality_results, report_options)
 
 
@@ -484,8 +483,7 @@ def _write_results_and_reports(state, quality_results, options):
     TREATMENT_FIELDS = ["formatStyle", "codeblock"]
     consolidated_dict = dict(state.consolidated)
     try:
-        write_results_and_quality_json(consolidated_dict, quality_results.quality_issues_dict,
-                                        options.file_count, options.verbose)
+        write_results_and_quality_json(consolidated_dict, quality_results.quality_issues_dict, options)
         print_skip_summary(state.skipped_trials, state.zero_item_files)
 
         # Print analysis report for all formats per model and temperature
@@ -497,13 +495,13 @@ def _write_results_and_reports(state, quality_results, options):
             except Exception as report_err:
                 click.echo(f"Warning: Could not generate full analysis report ({report_err})")
 
-        write_unique_items_file(consolidated_dict, options.verbose)
-        write_unique_source_items_file(state.source_items, options.verbose)
+        write_unique_items_file(consolidated_dict, options.target_dir, options.verbose)
+        write_unique_source_items_file(state.source_items, options.target_dir, options.verbose)
 
         return True
 
     except Exception as e:
-        click.echo(format_error("summarize", f"Error writing results.json: {e}"), err=True)
+        click.echo(format_error("summarize", f"Error writing summary files to {options.target_dir}: {e}"), err=True)
         return False
 
 
@@ -538,10 +536,10 @@ def _prompt_for_selection_request(request):
         return extract_selection_from_indices(request.choices, indices)
 
 
-def _run_interactive_mode():
-    """Run interactive filter selection mode. Returns dict of selected filters."""
+def _run_interactive_mode(target_dir):
+    """Run interactive filter selection mode over the files in target_dir. Returns dict of selected filters."""
     click.echo("No filters specified. Starting interactive mode...\n")
-    experiments, models, temperatures = collect_available_values()
+    experiments, models, temperatures = collect_available_values(target_dir)
     requests = build_selection_requests(experiments, models, temperatures)
 
     selected_filters = {}
@@ -562,7 +560,7 @@ def _run_interactive_mode():
     return selected_filters
 
 
-@click.command()
+@click.command(context_settings={"help_option_names": ["-h", "--help"]})
 @click.option('--filter', type=str, default=None,
               help='Filter files by string in filename (legacy, e.g., "experiment1")')
 @click.option('-e', '--experiment', type=str, default=None,
@@ -585,18 +583,23 @@ def _run_interactive_mode():
               help='Skip interactive prompting (use defaults or cli args only)')
 @click.option('-v', '--verbose', is_flag=True, default=False,
               help='Show detailed summary output')
-def main(filter, experiment, exclude_model, model, format_type, timestamp, temperature, max_item_length, analysis, no_prompt, verbose):
+@click.option('-t', '--target', type=click.Path(file_okay=False, path_type=Path),
+              default=DEFAULT_TARGET_DIR, show_default=True,
+              help='Folder to read result files (and their meta/ sidecars) from, and to write results.json, '
+                   'quality.json, unique_items.txt and unique_source_items.txt to')
+def main(filter, experiment, exclude_model, model, format_type, timestamp, temperature, max_item_length, analysis,
+         no_prompt, verbose, target):
     """Summarize result files into a single JSON by type and parsed items."""
     # If no filters specified and not in --no-prompt mode, offer interactive selection
     if not no_prompt and not any([filter, experiment, exclude_model, model, format_type, timestamp, temperature is not None]):
-        interactive_filters = _run_interactive_mode()
+        interactive_filters = _run_interactive_mode(target)
         experiment = interactive_filters.get("experiment", experiment)
         exclude_model = interactive_filters.get("exclude_model", exclude_model)
 
     success = summarize_results(SummarizeFilters(
         filename_filter=filter, model=model, format_type=format_type, experiment=experiment,
         timestamp=timestamp, temperature=temperature, max_item_length=max_item_length,
-        analysis=analysis, exclude_model=exclude_model, verbose=verbose,
+        analysis=analysis, exclude_model=exclude_model, verbose=verbose, target_dir=target,
     ))
     raise SystemExit(0 if success else 1)
 

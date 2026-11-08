@@ -65,6 +65,6 @@ def parse_results_json(results_file):
     return output_file
 
 if __name__ == "__main__":
-    import sys
-    results_file = sys.argv[1] if len(sys.argv) > 1 else "results.json"
+    from cli_helpers import results_json_from_args
+    results_file = results_json_from_args(__doc__)
     parse_results_json(results_file)

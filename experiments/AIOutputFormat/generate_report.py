@@ -11,7 +11,7 @@ from typing import NamedTuple
 from collections import Counter, defaultdict
 import plotly.graph_objects as go
 from config import abbreviate_model_name, get_model_color, model_supports_temperature, get_format_instruction
-from data_models import TrialKey
+from data_models import TrialKey, DEFAULT_TARGET_DIR
 from utils import format_error, print_error, detect_preamble_leak
 
 # Color palette for formats (normalized to lowercase for matching)
@@ -1762,13 +1762,15 @@ def generate_html_report_with_filters(items_by_format_model, all_items_sorted, f
         f.write(html_content)
 
 
-def _resolve_paths(experiment, input, output):
-    """Resolve the effective input/output paths for the CLI, applying the
-    default results.json / report.html (or report_{experiment}.html) names."""
+def _resolve_paths(experiment, input, output, target):
+    """Resolve the effective input/output paths for the CLI. Defaults are
+    target/results.json and target/report.html (or target/report_{experiment}.html);
+    an explicit -i/--input or -o/--output overrides the corresponding default."""
+    target = Path(target)
     if input is None:
-        input = 'results/results.json'
+        input = target / 'results.json'
     if output is None:
-        output = f'results/report_{experiment}.html' if experiment else 'results/report.html'
+        output = target / (f'report_{experiment}.html' if experiment else 'report.html')
     return Path(input), Path(output)
 
 
@@ -1835,23 +1837,26 @@ def _load_prompt_texts(script_dir, prompts):
     return prompt_texts
 
 
-@click.command()
+@click.command(context_settings={"help_option_names": ["-h", "--help"]})
 @click.option('--experiment', type=str, default=None,
-              help='Experiment name to filter (optional). Output: results/report_{experiment}.html')
+              help='Experiment name to filter (optional). Output: TARGET/report_{experiment}.html')
+@click.option('-t', '--target', type=click.Path(file_okay=False, path_type=Path),
+              default=DEFAULT_TARGET_DIR, show_default=True,
+              help='Folder holding summarize.py output (results.json, quality.json); the report is written there too')
 @click.option('-i', '--input', type=str, default=None,
-              help='Override input file path (default: results/results.json)')
+              help='Override input file path (default: TARGET/results.json)')
 @click.option('-o', '--output', type=str, default=None,
-              help='Override output file path (default: results/report.html or results/report_{experiment}.html if --experiment is set)')
-def main(experiment, input, output):
+              help='Override output file path (default: TARGET/report.html or TARGET/report_{experiment}.html if --experiment is set)')
+def main(experiment, target, input, output):
     """Generate HTML report with bar charts from experiment results"""
-    input_path, output_path = _resolve_paths(experiment, input, output)
+    input_path, output_path = _resolve_paths(experiment, input, output, target)
 
     if not input_path.exists():
         click.echo(format_error("generate_report", f"Input file not found: {input_path}"), err=True)
         sys.exit(1)
 
     try:
-        click.echo("Loading results.json...")
+        click.echo(f"Loading {input_path}...")
         data = load_results_json(input_path)
         quality_data = _load_quality_data(input_path)
 

@@ -195,3 +195,15 @@ Incident type: Claim about running processes made without checking parent/child 
 Context: Reports on 2026-11-06 and 2026-11-07 describing "five copies of experiment_server.py" as leftover duplicate launches
 Description: The five processes were one server. py.exe started the old local venv's python.exe; Windows venv launchers spawn the base interpreter (C:\Python\python.exe); experiment_server.py's _relaunch_in_venv() then restarted itself under .venv, whose launcher spawned the Python 3.14 interpreter. ParentProcessId showed a single chain. The user acted on the wrong claim and asked for the "duplicates" to be killed.
 Resolution: Found while carrying out the request (parent IDs checked). The chain was stopped anyway, since the user also wanted the server started directly with .venv and the running server held pre-c50343e code. A single .venv server was started (PID 46200; its launcher child is expected). Lesson: when counting processes, check ParentProcessId before calling them duplicates; account for venv launchers and self-relaunch logic.
+
+[Flaky Test Shipped] (noted by Claude Opus 5.5): 2026-11-08 16:55
+Incident type: Test suite verified once, then committed with a timing-dependent snapshot
+Context: Run manifest commit c50343e (2026-11-07); found while running the suite for the summarize.py --target change
+Description: test_experiment.observed_runs sorted runs/ manifests by filename. Two runs started within one second get IDs X and X-2, and "X-2.manifest.json" sorts before "X.manifest.json" ('-' < '.'), so the snapshot's run1/run2 depended on whether the runs crossed a second boundary. The snapshots were recorded with the runs swapped; the committed code failed 1 to 2 tests in about 3 of 4 runs. "17 of 17 pass" was reported from a single run.
+Resolution: observed_runs sorts by (start time, suffix number); five snapshots re-recorded and checked to differ only in run order; 17/17 pass on 5 consecutive runs. Lesson: run time-sensitive test suites more than once before reporting them green, and check that snapshot ordering does not depend on name sorting of time-based IDs.
+
+[Inefficient Tooling] (noted by Claude Opus 5.5): 2026-11-08 16:55
+Incident type: Scripted edits through Bash heredocs failed twice
+Context: summarize.py --target change, 2026-11-08
+Description: (1) A Python edit script inside a heredoc wrote "\n" in an f-string as a real line break, leaving file_io.py with a syntax error (caught by the import-check hook, fixed with Edit). (2) A stray `cat > "$TMP/x"` before a heredoc waited on stdin, so the command hung for the full 2-minute timeout and had to be stopped; generate_report.py was unchanged and the edits were redone with Edit.
+Resolution: Remaining edits made with the Edit tool. Lesson: use Edit for code containing escape sequences, and do not prefix heredoc scripts with commands that read stdin.

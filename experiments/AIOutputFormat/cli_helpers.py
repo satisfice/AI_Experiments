@@ -4,6 +4,7 @@
 Designed for both CLI and HTML frontends. Pure functions return data structures;
 IO (click, HTML rendering) is kept in the presentation layer."""
 
+import argparse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Tuple, Set, Optional
@@ -168,3 +169,33 @@ def build_selection_requests(
         ))
 
     return requests
+
+
+def results_json_from_args(description: str) -> str:
+    """
+    Command-line handling shared by the results_to_*.py scripts.
+
+    Accepts either a results.json path (positional) or -t/--target FOLDER, meaning
+    FOLDER/results.json (the folder summarize.py -t wrote to). With neither, the
+    path is results.json in the current folder, as before -t existed. Exits with a
+    usage error naming the file if it does not exist. -h/--help is provided.
+
+    Returns the results.json path; each script writes its output next to it.
+    """
+    parser = _results_args_parser(description)
+    args = parser.parse_args()
+    results_file = str(Path(args.target) / "results.json") if args.target else args.results_file
+    if not Path(results_file).is_file():
+        parser.error(f"results file not found: {results_file}")
+    return results_file
+
+
+def _results_args_parser(description: str) -> argparse.ArgumentParser:
+    """Argument parser for results_json_from_args: RESULTS_FILE or -t/--target (not both)."""
+    parser = argparse.ArgumentParser(description=description)
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("results_file", nargs="?", default="results.json",
+                        help="path to results.json (default: results.json in the current folder)")
+    choice.add_argument("-t", "--target",
+                        help="folder holding summarize.py's results.json (e.g. results); output is written there")
+    return parser
