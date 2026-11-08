@@ -358,6 +358,9 @@ def _initialize_issue_types_and_aggregations():
         "Markdown-Cleanup-Partially-Italic-Underscore-Line",
         "HTML_Only_Bold_Tags", "HTML_Only_Italic_Tags", "HTML_Only_Emphasis_Tags", "HTML_Only_Underline_Tags",
         "HTML_Only_Pre_Tags", "items-not-in-li",
+        # Failure patterns recovered heuristically (see README "Quality issues")
+        "incomplete-response", "repetition-loop", "unbalanced-codefence",
+        "json-bracketed-keys", "json-string-salvage",
     ]
     quality_issues_output, quality_issues_instances = _make_issue_output_dicts(ISSUE_TYPES)
     format_style_counts = _make_format_style_counts()

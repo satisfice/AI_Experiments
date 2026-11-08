@@ -393,22 +393,36 @@ def _try_invalid_tag_fallback(root, cleanups, quality_issues):
         return []
 
     items = []
-    has_hollow_tags = False
+    has_hollow_tags = has_multiline = False
     for node in invalid_nodes:
-        text, _ = node.text_content()
-        text = text.strip()
-        if text:
-            items.append(text)
-        elif node.tag:
-            # Hollow tag: tag name IS the content (e.g. <tiger>)
-            items.append(node.tag)
-            has_hollow_tags = True
+        # Split into lines only when no unknown tag is nested inside (nested unknown tags
+        # already yield their own items; unclosed hollow tags nest one inside another).
+        node_items, hollow = _invalid_tag_node_items(node, not _find_nodes_with_unknown_tags(node, known_tags))
+        items.extend(node_items)
+        has_hollow_tags |= hollow
+        has_multiline |= len(node_items) > 1
     if items:
         cleanups.append("Extract-From-Invalid-HTML-Tags")
         quality_issues.append("invalid-html-tags")
         if has_hollow_tags:
             quality_issues.append("pointy-bracket-wrapping")
+        if has_multiline:
+            cleanups.append("Split-Invalid-Tag-Lines")
     return items
+
+
+def _invalid_tag_node_items(node, split_lines):
+    """Items from one unrecognized tag: its text, or, with split_lines, one item per
+    non-blank line (a made-up tag such as <tongue> left open around a whole
+    newline-separated list); the tag name itself for a hollow tag (e.g. <tiger>).
+    Returns (items, is_hollow)."""
+    text, _ = node.text_content()
+    text = text.strip()
+    if text:
+        return ([line.strip() for line in text.splitlines() if line.strip()] if split_lines else [text]), False
+    if node.tag:
+        return [node.tag], True
+    return [], False
 
 
 def _try_plain_text_fallback(content, cleanups, quality_issues):

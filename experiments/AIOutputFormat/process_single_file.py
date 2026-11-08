@@ -298,6 +298,51 @@ def _detect_repeated_sequence(items):
     return None
 
 
+# A list is in a repetition loop when either
+#  - its last items are one short cycle of 1..REPETITION_LOOP_MAX_PERIOD items repeated at
+#    least REPETITION_LOOP_MIN_REPEATS times in a row, e.g. ..., fruit fly, fruit gnat,
+#    fruit fly, fruit gnat, ... (period 2); or
+#  - it has at least REPETITION_LOOP_MIN_ITEMS items and no more than
+#    REPETITION_LOOP_MAX_DISTINCT_SHARE of them are distinct (long or irregular cycles).
+# Typical of output that loops until the output-token cap cuts it off.
+REPETITION_LOOP_MAX_PERIOD = 10
+REPETITION_LOOP_MIN_REPEATS = 5
+REPETITION_LOOP_MIN_ITEMS = 50
+REPETITION_LOOP_MAX_DISTINCT_SHARE = 0.5
+
+
+def _tail_cycle_repeats(items, period):
+    """How many times the last `period` items repeat back-to-back at the end of items."""
+    cycle = items[-period:]
+    repeats, end = 0, len(items)
+    while end >= period and items[end - period:end] == cycle:
+        repeats += 1
+        end -= period
+    return repeats
+
+
+def _mostly_repeats(items):
+    """True if a long list is mostly repeats (see REPETITION_LOOP_MIN_ITEMS)."""
+    return (len(items) >= REPETITION_LOOP_MIN_ITEMS
+            and len(set(items)) <= REPETITION_LOOP_MAX_DISTINCT_SHARE * len(items))
+
+
+def _ends_in_repetition_loop(items):
+    """True if items are in a repetition loop (see REPETITION_LOOP_MAX_PERIOD)."""
+    return _mostly_repeats(items) or any(_tail_cycle_repeats(items, period) >= REPETITION_LOOP_MIN_REPEATS
+                                         for period in range(1, REPETITION_LOOP_MAX_PERIOD + 1))
+
+
+def _add_sequence_issues(processed, quality_issues, processing_quality_issues):
+    """Flag 3+ identical consecutive items (item issue "repeated_sequence") and a list
+    ending in a repetition loop (format issue "repetition-loop"). Items are kept."""
+    repeated = _detect_repeated_sequence(processed)
+    if repeated:
+        quality_issues["repeated_sequence"] = repeated
+    if _ends_in_repetition_loop(processed):
+        processing_quality_issues.append("repetition-loop")
+
+
 PARSERS = {
     '.txt': parse_txt,
     '.json': parse_json,
@@ -336,9 +381,7 @@ def process_and_track(items, ext, max_item_length=25):
     processed, cleanup_results = _apply_cleanup_pipeline(filtered)
     processing_cleanups.extend(cleanup_results)
 
-    repeated = _detect_repeated_sequence(processed)
-    if repeated:
-        quality_issues["repeated_sequence"] = repeated
+    _add_sequence_issues(processed, quality_issues, processing_quality_issues)
 
     metadata = {
         "itemCount": len(processed),

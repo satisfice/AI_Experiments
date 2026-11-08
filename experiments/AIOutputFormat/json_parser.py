@@ -1,44 +1,80 @@
 #!/usr/bin/env python3
 """JSON parsing: extract items from JSON-formatted model output, with repair
 strategies for common malformations (set-like syntax, Python dict quoting,
-truncated output)."""
+array-wrapped object keys, truncated output, and a last-resort salvage of
+quoted strings)."""
 
 import json
 import re
 
 from parsing_common import _flatten_nested_items
 
+# A double-quoted JSON string (escapes allowed)
+_JSON_STRING = r'"(?:[^"\\]|\\.)*"'
+# An object key left without its value at the end of truncated output: "key":
+_DANGLING_KEY_RE = re.compile(_JSON_STRING + r'\s*:\s*$')
+# An object key wrapped in an array, e.g. { ["zebra"]: "zebra" }
+_BRACKETED_KEY_RE = re.compile(r'\[\s*(' + _JSON_STRING + r')\s*\]\s*:')
+
+
+def _string_char(char, escape, string_start):
+    """Advance one character inside a JSON string.
+    Returns (escape, string_start); string_start becomes None when the string closes."""
+    if escape:
+        return False, string_start
+    if char == '\\':
+        return True, string_start
+    if char == '"':
+        return False, None
+    return False, string_start
+
+
+def _scan_json_structure(text):
+    """Scan text outside strings for brackets.
+    Returns (closers, open_string_start): the closing brackets still owed, innermost
+    last, and the index of a string still open at the end of text (else None)."""
+    stack = []
+    string_start = None
+    escape = False
+    for i, char in enumerate(text):
+        if string_start is not None:
+            escape, string_start = _string_char(char, escape, string_start)
+        elif char == '"':
+            string_start = i
+        elif char in '{[':
+            stack.append(']' if char == '[' else '}')
+        elif _closes_innermost(stack, char):
+            stack.pop()
+    return stack, string_start
+
+
+def _closes_innermost(stack, char):
+    """True if char is the closing bracket the innermost open bracket is waiting for."""
+    return bool(stack) and stack[-1] == char
+
+
+def _drop_partial_tail(text, string_start):
+    """Cut an unterminated final string (an item cut off mid-word, e.g. "Fruit g),
+    then any object key left without a value and any trailing comma."""
+    text = text[:string_start].rstrip()
+    text = _DANGLING_KEY_RE.sub('', text).rstrip()
+    return re.sub(r',\s*$', '', text)
+
 
 def _repair_truncated_json(content):
-    """Attempt to close a truncated JSON string by stripping a dangling trailing
-    comma and appending the missing closing brackets/braces.
-    Returns (repaired_content, was_repaired).  was_repaired is False when the
-    content appeared complete (stack empty) or already invalid beyond repair."""
+    """Attempt to close truncated JSON: drop an item cut off mid-string, strip a
+    dangling trailing comma, and append the missing closing brackets/braces.
+    Returns (repaired_content, was_repaired, dropped_partial_item). was_repaired is
+    False when the content appeared complete (no brackets left open)."""
     # Strip trailing comma that would have been followed by more items
     stripped = re.sub(r',\s*$', '', content.rstrip())
-    # Count unmatched opening brackets to determine what's missing
-    stack = []
-    in_string = False
-    escape = False
-    for char in stripped:
-        if escape:
-            escape = False
-            continue
-        if char == '\\' and in_string:
-            escape = True
-            continue
-        if char == '"':
-            in_string = not in_string
-            continue
-        if in_string:
-            continue
-        if char in '{[':
-            stack.append(']' if char == '[' else '}')
-        elif char in ']}' and stack and stack[-1] == char:
-            stack.pop()
+    stack, open_string = _scan_json_structure(stripped)
+    dropped_partial = open_string is not None
+    if dropped_partial:
+        stripped = _drop_partial_tail(stripped, open_string)
     if not stack:
-        return content, False
-    return stripped + '\n' + ''.join(reversed(stack)), True
+        return content, False, False
+    return stripped + '\n' + ''.join(reversed(stack)), True, dropped_partial
 
 
 def _looks_like_json_set_format(content):
@@ -161,7 +197,7 @@ def _try_json_python_syntax_repair(content_to_parse, cleanups, quality_issues):
 def _try_json_truncated_repair(content_to_parse, cleanups, quality_issues, unwrap_pairs):
     """If content looks like model output truncated before closing brackets,
     attempt to repair and reparse it. Returns items on success, else None."""
-    repaired, was_repaired = _repair_truncated_json(content_to_parse)
+    repaired, was_repaired, dropped_partial = _repair_truncated_json(content_to_parse)
     if not was_repaired:
         return None
     try:
@@ -169,9 +205,63 @@ def _try_json_truncated_repair(content_to_parse, cleanups, quality_issues, unwra
         flattened = _json_data_to_items(data, cleanups, note_dict_extraction=True)
         quality_issues.append("json-truncated")
         cleanups.append("JSON-Truncated-Recovery")
+        if dropped_partial:
+            cleanups.append("JSON-Truncated-Partial-Item-Dropped")
         return flattened
     except json.JSONDecodeError:
         return None
+
+
+def _try_json_bracketed_key_repair(content_to_parse, cleanups, quality_issues):
+    """If object keys are wrapped in arrays ({ ["zebra"]: "zebra" }), unwrap them
+    and parse; the object's values become the items. Returns items on success, else None."""
+    if not _BRACKETED_KEY_RE.search(content_to_parse):
+        return None
+    try:
+        data = json.loads(_BRACKETED_KEY_RE.sub(r'\1:', content_to_parse))
+    except json.JSONDecodeError:
+        return None
+    quality_issues.append("json-bracketed-keys")
+    cleanups.append("JSON-Bracketed-Key-Repair")
+    return _json_data_to_items(data, cleanups, note_dict_extraction=True)
+
+
+def _unquote(quoted):
+    """The text of a double-quoted JSON string, decoding escapes where valid."""
+    try:
+        return json.loads(quoted)
+    except ValueError:
+        return quoted[1:-1]
+
+
+def _try_json_string_salvage(content_to_parse, cleanups, quality_issues):
+    """Last resort for JSON no repair could parse: take every double-quoted string
+    that contains a letter or digit, in order (stray tokens such as "[" are dropped).
+    Returns items, or None if there are none."""
+    strings = (_unquote(s) for s in re.findall(_JSON_STRING, content_to_parse))
+    items = [s for s in strings if re.search(r'\w', s)]
+    if not items:
+        return None
+    quality_issues.append("json-string-salvage")
+    cleanups.append("JSON-Quoted-String-Salvage")
+    return items
+
+
+def _run_json_repairs(content_to_parse, cleanups, quality_issues, unwrap_pairs):
+    """Try each repair in turn on content that failed to parse; first success wins.
+    Returns items, or None if every repair failed."""
+    repairs = [
+        lambda: _try_json_set_like_repair(content_to_parse, cleanups, quality_issues),
+        lambda: _try_json_python_syntax_repair(content_to_parse, cleanups, quality_issues),
+        lambda: _try_json_bracketed_key_repair(content_to_parse, cleanups, quality_issues),
+        lambda: _try_json_truncated_repair(content_to_parse, cleanups, quality_issues, unwrap_pairs),
+        lambda: _try_json_string_salvage(content_to_parse, cleanups, quality_issues),
+    ]
+    for repair in repairs:
+        items = repair()
+        if items is not None:
+            return items
+    return None
 
 
 def parse_json(content):
@@ -184,8 +274,9 @@ def parse_json(content):
     - JSON wrapped in triple backticks (markdown code fence format)
     Extracts values from list of dicts with common keys.
 
-    On failure, tries three repairs in turn (set-like format, Python-dict-syntax,
-    truncated output) before giving up. Returns (items, cleanups, quality_issues)."""
+    On failure, tries repairs in turn (set-like format, Python-dict syntax,
+    array-wrapped keys, truncated output, then salvaging quoted strings) before
+    giving up with "parse-failed". Returns (items, cleanups, quality_issues)."""
     cleanups = []
     quality_issues = []
 
@@ -230,18 +321,9 @@ def parse_json(content):
         return flattened, cleanups, quality_issues
     except json.JSONDecodeError:
         # Try repairs in turn before giving up
-        items = _try_json_set_like_repair(content_to_parse, cleanups, quality_issues)
-        if items is not None:
-            return items, cleanups, quality_issues
-
-        items = _try_json_python_syntax_repair(content_to_parse, cleanups, quality_issues)
-        if items is not None:
-            return items, cleanups, quality_issues
-
         repeated_keys_found[0] = False
-        items = _try_json_truncated_repair(content_to_parse, cleanups, quality_issues, unwrap_pairs)
+        items = _run_json_repairs(content_to_parse, cleanups, quality_issues, unwrap_pairs)
         if items is not None:
             return items, cleanups, quality_issues
-
         quality_issues.append("parse-failed")
         return [], cleanups, quality_issues

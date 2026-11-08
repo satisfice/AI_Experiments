@@ -17,6 +17,7 @@ from process_single_file import (
     detect_format_style, reorder_metadata, FORMAT_MAP, PARSERS, process_and_track,
     is_standard_filename
 )
+from parsing_common import strip_unbalanced_codefence
 from data_models import Trial, QualityContext, AggregationState, TrialKey
 from cli_helpers import matches_model_pattern
 
@@ -251,6 +252,29 @@ def _merge_sidecar_metadata(file_path: Path, metadata: dict) -> None:
         pass
 
 
+def _flag_incomplete_response(metadata: dict) -> None:
+    """Report a response the model did not finish (sidecar responseComplete false, e.g.
+    cut off at the output-token cap) as the "incomplete-response" quality issue."""
+    if metadata.get("responseComplete") is False:
+        metadata.setdefault("formatIssues", []).append("incomplete-response")
+
+
+def _parse_content(content: str, ext: str):
+    """Extract a complete code block if there is one, else strip a lone opening or
+    closing fence ("unbalanced-codefence"), then run the format's parser.
+
+    Returns (items, had_codeblock, codeblock_cleanups, parser_cleanups, parser_quality_issues)."""
+    cleaned_content, had_codeblock, codeblock_cleanups = extract_code_block(content)
+    lone_fence = False
+    if not had_codeblock:
+        cleaned_content, lone_fence = strip_unbalanced_codefence(cleaned_content)
+    items, parser_cleanups, parser_quality_issues = PARSERS[ext](cleaned_content)
+    if lone_fence:
+        codeblock_cleanups.append("Strip-Unbalanced-Codefence")
+        parser_quality_issues.append("unbalanced-codefence")
+    return items, had_codeblock, codeblock_cleanups, parser_cleanups, parser_quality_issues
+
+
 def _parse_and_build_file_metadata(
     file_path: Path,
     content: str,
@@ -261,9 +285,7 @@ def _parse_and_build_file_metadata(
     """Parse file content and build complete metadata.
 
     Returns (items, metadata) or (None, None) if filtered out."""
-    parser = PARSERS[ext]
-    cleaned_content, had_codeblock, codeblock_cleanups = extract_code_block(content)
-    items, parser_cleanups, parser_quality_issues = parser(cleaned_content)
+    items, had_codeblock, codeblock_cleanups, parser_cleanups, parser_quality_issues = _parse_content(content, ext)
 
     filename_metadata = parse_filename_metadata(file_path.name)
 
@@ -288,6 +310,7 @@ def _parse_and_build_file_metadata(
     # Merge filename and sidecar metadata
     metadata.update(filename_metadata)
     _merge_sidecar_metadata(file_path, metadata)
+    _flag_incomplete_response(metadata)
 
     # Track duplicates
     item_counts = Counter(items)

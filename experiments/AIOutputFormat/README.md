@@ -256,6 +256,22 @@ Summarize the files in another folder, writing results.json etc. there:
 python summarize.py -t subsets/animals_2611_t08 --no-prompt
 ```
 
+**Recovered failure patterns (quality issues):**
+
+Some outputs are malformed or cut off. summarize.py recovers what items it can and records each pattern as a quality issue in the file's `formatIssues` and in `quality.json` (shown in the report's quality section). Recovered items are kept, so item counts for such files include repeats.
+
+| Quality issue | Pattern | What summarize.py does |
+|---|---|---|
+| `incomplete-response` | The model did not finish (sidecar `responseComplete: false`, e.g. cut off at the output-token cap) | Flags it; items are parsed as usual |
+| `repetition-loop` | The list ends in a short cycle (1-10 items) repeated 5+ times, or has 50+ items of which at most half are distinct | Flags it; items are kept |
+| `unbalanced-codefence` | A lone code fence: an opening ```` ```json ```` never closed (truncated output) or a closing ```` ``` ```` with no opening one | Strips the fence, then parses (any format) |
+| `json-truncated` | JSON cut off before its closing brackets, including mid-string (`..., "Fruit g`) | Drops the partial last item, closes the brackets, parses |
+| `json-bracketed-keys` | Object keys wrapped in arrays: `{ ["zebra"]: "zebra" }` | Unwraps the keys; the values become the items |
+| `json-string-salvage` | JSON no repair can parse, e.g. `{"[","zebra",...,"kangaroo"]"}` | Last resort: every quoted string containing a letter or digit, in order |
+| `invalid-html-tags` | Text inside unrecognized tags, including a made-up tag left open around a whole newline-separated list (`<tongue>` ...) | Extracts the text; one item per line when no other unrecognized tag is nested inside |
+
+A file whose content still yields nothing is reported as `parse-failed` and listed under "Files with 0 items".
+
 Filter to specific experiment:
 ```bash
 python summarize.py --experiment animals5
