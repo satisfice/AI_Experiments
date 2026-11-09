@@ -201,7 +201,7 @@ def create_trial_from_file(
     if ext not in PARSERS:
         return None, f"no parser for {ext}"
 
-    items, metadata = _parse_and_build_file_metadata(file_path, content, ext, max_item_length, options)
+    items, metadata, source_items = _parse_and_build_file_metadata(file_path, content, ext, max_item_length, options)
     if items is None:
         return None, None  # Filtered by metadata
 
@@ -211,7 +211,8 @@ def create_trial_from_file(
         format=format_type,
         extension=ext,
         items=items,
-        metadata=metadata
+        metadata=metadata,
+        source_items=source_items
     )
     return trial, None
 
@@ -289,18 +290,20 @@ def _parse_and_build_file_metadata(
     ext: str,
     max_item_length: int,
     options
-) -> Tuple[Optional[List[str]], Optional[dict]]:
+) -> Tuple[Optional[List[str]], Optional[dict], Optional[list]]:
     """Parse file content and build complete metadata.
 
-    Returns (items, metadata) or (None, None) if filtered out."""
+    Returns (items, metadata, source_items) or (None, None, None) if filtered out.
+    source_items is a copy of the parser's items taken before cleanup (process_and_track)."""
     items, had_codeblock, codeblock_cleanups, parser_cleanups, parser_quality_issues = _parse_content(content, ext)
 
     filename_metadata = parse_filename_metadata(file_path.name)
 
     if not _passes_metadata_filters(filename_metadata, file_path.name, options.experiment,
                                      options.model, options.exclude_model, options.temperature, options.timestamp):
-        return None, None
+        return None, None, None
 
+    source_items = list(items)  # raw parser output, kept for unique_source_items.txt
     # Process and track normalization
     items, processing, metadata = process_and_track(items, ext, max_item_length)
 
@@ -325,7 +328,7 @@ def _parse_and_build_file_metadata(
     metadata["duplicates"] = sum(1 for count in item_counts.values() if count > 1)
 
     metadata = reorder_metadata(metadata)
-    return items, metadata
+    return items, metadata, source_items
 
 
 def update_aggregations_from_trial(trial: Trial, state: AggregationState) -> None:
@@ -367,10 +370,11 @@ def update_aggregations_from_trial(trial: Trial, state: AggregationState) -> Non
 
 
 def _track_trial_items(trial: Trial, state: AggregationState) -> None:
-    """Track source items from a trial."""
-    for item in trial.items:
+    """Track a trial's source items: the parser's items before cleanup, as written
+    (non-strings, which some parsers return, as their string form)."""
+    for item in trial.source_items:
         if item:
-            state.source_items.add(item)
+            state.source_items.add(item if isinstance(item, str) else str(item))
 
 
 def _track_zero_item_file(trial: Trial, state: AggregationState) -> None:

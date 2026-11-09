@@ -3,7 +3,7 @@
 
 Separated to avoid circular imports."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple, Optional, List
 
@@ -79,8 +79,9 @@ class Trial:
     filename: str           # e.g., "202602061922-animals-animals_hard-gpt4-0.7-01.json"
     format: str             # e.g., "JSON" (from FORMAT_MAP)
     extension: str          # e.g., ".json"
-    items: list             # Parsed items from file
+    items: list             # Parsed items from file, after cleanup (what results.json holds)
     metadata: dict          # All metadata including model, temperature, prompt, etc.
+    source_items: list = field(default_factory=list)  # The parser's items before cleanup (unique_source_items.txt)
 
 
 @dataclass

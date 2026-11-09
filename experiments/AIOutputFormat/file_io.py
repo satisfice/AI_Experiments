@@ -157,8 +157,10 @@ def write_unique_items_file(consolidated_dict: Dict, unique_items_file: Path, ve
 def write_unique_source_items_file(source_items: Set[str], source_items_file: Path, verbose: bool) -> None:
     """Write raw parsed source items (before processing) to source_items_file
     (<prefix>_unique_source_items.txt), sorted by first alphabetical string
-    (case-insensitive), preserving original case."""
+    (case-insensitive), preserving original case. Line breaks inside an item are written
+    as the two characters \\n (and \\r) so that each line is exactly one item."""
     sorted_source_items = sorted(source_items, key=extract_first_alpha_string)
-    write_items_to_file(sorted_source_items, source_items_file)
+    write_items_to_file([item.replace("\r", "\\r").replace("\n", "\\n") for item in sorted_source_items],
+                        source_items_file)
     if verbose:
         click.echo(f"Wrote {len(sorted_source_items)} unique source items to {source_items_file}")
