@@ -105,8 +105,8 @@
             <div class="field">
                 <label class="top">Format hardness</label>
                 <div class="inline">
-                    <label><input type="radio" name="hardness" value="soft" checked> soft</label>
-                    <label><input type="radio" name="hardness" value="hard"> hard</label>
+                    <label><input type="checkbox" name="hardness" value="soft" checked> soft</label>
+                    <label><input type="checkbox" name="hardness" value="hard"> hard</label>
                 </div>
             </div>
         </div>
@@ -208,8 +208,9 @@ function showPrompt(p) {
 }
 
 function showFormat(f) {
-    $('preview-name').textContent = `format instruction: ${f.name} (${hardness()})`;
-    $('prompt-preview').textContent = f[hardness()];
+    const levels = hardness().length ? hardness() : ['soft'];
+    $('preview-name').textContent = `format instruction: ${f.name} (${levels.join(', ')})`;
+    $('prompt-preview').textContent = levels.map(h => levels.length > 1 ? `[${h}]\n${f[h]}` : f[h]).join('\n\n');
 }
 
 function renderExperimentList() {
@@ -220,7 +221,7 @@ function renderExperimentList() {
 
 const checked = id => [...$(id).querySelectorAll('input:checked')].map(b => b.value);
 const splitList = text => text.split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
-const hardness = () => document.querySelector('input[name=hardness]:checked').value;
+const hardness = () => [...document.querySelectorAll('input[name=hardness]:checked')].map(b => b.value);
 
 function formParams() {
     return {
@@ -251,7 +252,9 @@ function applyLastRun() {
     $('experiments').value = (last.experiments || []).join(', ');
     $('temperatures').value = (last.temperatures || []).join(', ');
     $('iterations').value = last.iterations || 1;
-    document.querySelector(`input[name=hardness][value=${last.format_hardness === 'hard' ? 'hard' : 'soft'}]`).checked = true;
+    // format_hardness is a list since 2026-11-09; older last-run files hold one string
+    const levels = [].concat(last.format_hardness || 'soft');
+    document.querySelectorAll('input[name=hardness]').forEach(b => b.checked = levels.includes(b.value));
     $('debug').checked = !!last.debug;
     updatePreview();
 }
@@ -267,11 +270,11 @@ async function updatePreview() {
     $('estimate').textContent = estimateText(p);
 }
 
-/** Total model calls = per model: formats x prompts x experiments x iterations x (temps or 1 if unsupported). */
+/** Total model calls = per model: formats x hardness values x prompts x experiments x iterations x (temps or 1 if unsupported). */
 function estimateText(p) {
     const bySc = Object.fromEntries(options.models.map(m => [m.shortcut, m]));
     const temps = Math.max(1, p.temperatures.length);
-    const base = p.formats.length * p.prompts.length * p.experiments.length * (p.iterations || 0);
+    const base = p.formats.length * p.hardness.length * p.prompts.length * p.experiments.length * (p.iterations || 0);
     const total = p.models.reduce((sum, m) => sum + base * (bySc[m] && bySc[m].supports_temperature ? temps : 1), 0);
     return total ? `Up to ${total.toLocaleString()} model call(s) / output files (fewer if resuming).` : '';
 }

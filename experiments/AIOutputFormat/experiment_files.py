@@ -26,9 +26,25 @@ LAST_RUN_FILE = Path(".experiment_last_run.json")
 RESULTS_DIR = Path("results")  # relative to the project folder, experiment.py's working directory
 
 
+VALID_HARDNESS = ('soft', 'hard')  # format hardness values, in the order a run loops over them
+
+
 def hardness_code_for(format_hardness: str) -> str:
     """Filename code for a format hardness: 'fs' (soft) or 'fh' (hard)."""
     return 'fs' if format_hardness == 'soft' else 'fh'
+
+
+def hardness_for_code(hardness_code: str) -> str:
+    """Format hardness for a filename code: 'soft' for 'fs', otherwise 'hard'."""
+    return 'soft' if hardness_code == 'fs' else 'hard'
+
+
+def normalize_hardness(value) -> List[str]:
+    """Format hardness value(s) as a list in VALID_HARDNESS order, duplicates and unknown
+    values dropped. Accepts one string (the form .experiment_last_run.json used before
+    2026-11-09), a list/tuple (the repeatable --format-hardness option), or nothing ([])."""
+    values = [value] if isinstance(value, str) else list(value or [])
+    return [h for h in VALID_HARDNESS if h in values]
 
 
 @dataclass(frozen=True)
@@ -58,7 +74,7 @@ class RunSettings:
     iterations: Optional[int]
     temperatures: Tuple[str, ...]
     debug: bool
-    format_hardness: Optional[str]
+    format_hardness: Tuple[str, ...]   # one or both of VALID_HARDNESS
     restart: bool = False
     assume_yes: bool = False
     start_ollama: bool = True
@@ -116,10 +132,11 @@ def iter_series(config: dict) -> Iterator[Series]:
     config holds the run parameters in .experiment_last_run.json form (see run_config_dict).
     """
     models = config.get("model", [])
-    hardness_code = hardness_code_for(config.get("format_hardness") or "soft")
+    hardness_codes = [hardness_code_for(h) for h in normalize_hardness(config.get("format_hardness")) or ['soft']]
     tags = {m: temperature_tags_for(resolve_model_name(m), config.get("temperatures", [])) for m in models}
-    for m, exp, prompt_file, fmt in product(models, config.get("experiments", []), config.get("prompts", []),
-                                            normalize_formats(config.get("format_type"))):
+    for m, exp, prompt_file, hardness_code, fmt in product(models, config.get("experiments", []),
+                                                           config.get("prompts", []), hardness_codes,
+                                                           normalize_formats(config.get("format_type"))):
         key = OutputKey(resolve_model_name(m), exp, Path(prompt_file).stem, fmt, hardness_code)
         for tag in tags[m]:
             yield Series(m, prompt_file, key, tag)
@@ -196,7 +213,7 @@ def run_config_dict(settings: RunSettings) -> dict:
         "iterations": settings.iterations,
         "temperatures": list(settings.temperatures or []),
         "debug": settings.debug,
-        "format_hardness": settings.format_hardness,
+        "format_hardness": normalize_hardness(settings.format_hardness),
     }
 
 

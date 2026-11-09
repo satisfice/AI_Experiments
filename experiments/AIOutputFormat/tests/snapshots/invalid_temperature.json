@@ -39,7 +39,9 @@
       "25"
     ],
     "debug": false,
-    "format_hardness": "soft",
+    "format_hardness": [
+      "soft"
+    ],
     "completed": false,
     "manifest": "runs/<RUNID>.manifest.json"
   },

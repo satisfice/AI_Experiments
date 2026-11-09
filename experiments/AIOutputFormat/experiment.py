@@ -25,7 +25,8 @@ from providers import (SERVER_TIMING_FIELDS, CallOptions, ModelResponse, Usage, 
                        invoke_ollama, reinitialize_ollama_model)
 from utils import format_error
 from experiment_files import (OutputKey, write_meta_sidecar, RunSettings, find_completed_iterations, generate_filename,
-                              get_first_iteration_timestamp, hardness_code_for, iter_series, load_run_config,
+                              get_first_iteration_timestamp, hardness_code_for, hardness_for_code, iter_series,
+                              load_run_config, normalize_hardness,
                               mark_run_completed, normalize_formats, run_config_dict, save_run_config,
                               temperature_tag)
 from run_manifest import ProgressLog, build_items, item_id, new_run_id, write_manifest
@@ -55,9 +56,8 @@ class FormatJob:
 class RunContext:
     """Run-wide settings that every FormatJob shares."""
     iterations: int
-    format_hardness: str = 'soft'
     resume_mode: bool = False
-    format_instructions: Dict[str, str] = field(default_factory=dict)  # cache: format -> instruction
+    format_instructions: Dict[Tuple[str, str], str] = field(default_factory=dict)  # cache: (format, hardness) -> instruction
     progress: Optional[ProgressLog] = None  # runs/<run id>.progress.log; None when not recording
 
 
@@ -218,16 +218,17 @@ def resolve_resume_state(job: FormatJob, run: RunContext) -> Tuple[Dict[int, tup
     return {}, get_first_iteration_timestamp()
 
 
-def format_instruction_for(format_type: str, run: RunContext) -> str:
+def format_instruction_for(format_type: str, hardness: str, run: RunContext) -> str:
     """Format instruction text appended to every prompt (from the run cache if present)."""
-    if format_type in run.format_instructions:
-        return run.format_instructions[format_type]
-    return get_format_instruction(format_type, run.format_hardness)
+    if (format_type, hardness) in run.format_instructions:
+        return run.format_instructions[(format_type, hardness)]
+    return get_format_instruction(format_type, hardness)
 
 
 def build_prompt(job: FormatJob, run: RunContext) -> str:
-    """The prompt to send: the prompt file's text plus the format instruction."""
-    format_instruction = format_instruction_for(job.key.format_type, run)
+    """The prompt to send: the prompt file's text plus the format instruction for the
+    job's format and hardness."""
+    format_instruction = format_instruction_for(job.key.format_type, hardness_for_code(job.key.hardness_code), run)
     logger.debug(f"Format instruction: {format_instruction}")
     return job.master_prompt + "\n\n" + format_instruction
 
@@ -445,6 +446,7 @@ def fill_models_and_formats(settings: RunSettings, previous_config: Optional[dic
 
     if not settings.format_hardness:
         settings.format_hardness = ask_hardness(previous_config)
+    settings.format_hardness = tuple(normalize_hardness(settings.format_hardness))  # soft before hard
 
 
 def fill_run_parameters(settings: RunSettings, previous_config: Optional[dict]) -> None:
@@ -489,6 +491,7 @@ def log_batch_start(settings: RunSettings) -> None:
     logger.info(f"Prompts: {', '.join(settings.prompts)}")
     logger.info(f"Temperatures: {', '.join(settings.temperatures) if settings.temperatures else 'default'}")
     logger.info(f"Formats: {', '.join(settings.formats) if settings.formats else 'all'}, Iterations: {settings.iterations}")
+    logger.info(f"Format hardness: {', '.join(settings.format_hardness)}")
     logger.info(f"Debug mode: {settings.debug}")
     logger.info("=" * 80)
 
@@ -551,17 +554,18 @@ def load_prompt_files(prompts: tuple) -> Dict[str, str]:
 
 
 def build_run_context(settings: RunSettings, resume_mode: bool, progress: Optional[ProgressLog] = None) -> RunContext:
-    """RunContext with format instructions computed once per format."""
+    """RunContext with format instructions computed once per (format, hardness)."""
     logger.info(f"Formats to process: {', '.join(settings.formats)}")
     logger.info("Pre-computing format instructions...")
-    instructions = {fmt: get_format_instruction(fmt, settings.format_hardness) for fmt in settings.formats}
+    instructions = {(fmt, hardness): get_format_instruction(fmt, hardness)
+                    for hardness in settings.format_hardness for fmt in settings.formats}
     logger.info(f"Cached {len(instructions)} format instruction(s)")
-    return RunContext(iterations=settings.iterations, format_hardness=settings.format_hardness,
-                      resume_mode=resume_mode, format_instructions=instructions, progress=progress)
+    return RunContext(iterations=settings.iterations, resume_mode=resume_mode,
+                      format_instructions=instructions, progress=progress)
 
 
 # ---------------------------------------------------------------------------
-# Running the batch: model -> experiment -> temperature -> prompt file -> format
+# Running the batch: model -> experiment -> temperature -> prompt file -> hardness -> format
 # ---------------------------------------------------------------------------
 
 @dataclass
@@ -645,27 +649,32 @@ class Slot:
     temp_float: Optional[float]      # value sent to the model, e.g. 0.8
 
 
+def format_jobs(slot: Slot, prompt_file_idx: int, prompt_file: str, batch: Batch) -> List[FormatJob]:
+    """The FormatJobs for one prompt file at one temperature: each hardness, and within
+    it each format, in that order."""
+    s, mr = batch.settings, slot.mr
+    return [FormatJob(
+        key=OutputKey(mr.actual_model, slot.exp, Path(prompt_file).stem, fmt, hardness_code_for(hardness)),
+        master_prompt=batch.prompt_texts[prompt_file],
+        temp_tag=temperature_tag(mr.supports_temp, slot.temp_component),
+        temperature=slot.temp_float if mr.supports_temp else None,
+        provider=mr.provider,
+        prompt_file_idx=prompt_file_idx,
+        total_prompt_files=len(s.prompts),
+    ) for hardness in s.format_hardness for fmt in s.formats]
+
+
 def run_prompt_file(slot: Slot, prompt_file_idx: int, prompt_file: str, batch: Batch) -> ComboResult:
-    """Run every format for one prompt file at one temperature."""
+    """Run every hardness and format for one prompt file at one temperature."""
     s, mr = batch.settings, slot.mr
     logger.info(f"\n--- Processing: Model {mr.index}/{len(s.models)}: {mr.shortcut}, "
                 f"Experiment {slot.exp_idx}/{len(s.experiments)}: {slot.exp}, "
                 f"Temp {slot.temp_idx}/{len(mr.temperatures)}: {slot.temperature}, "
                 f"Prompt {prompt_file_idx}/{len(s.prompts)}: {prompt_file} ---")
-    master_prompt = batch.prompt_texts[prompt_file]
-    logger.debug(f"Using cached prompt, length: {len(master_prompt)} characters")
+    logger.debug(f"Using cached prompt, length: {len(batch.prompt_texts[prompt_file])} characters")
 
     combo = ComboResult(slot.temperature, prompt_file)
-    for fmt in s.formats:
-        job = FormatJob(
-            key=OutputKey(mr.actual_model, slot.exp, Path(prompt_file).stem, fmt, hardness_code_for(s.format_hardness)),
-            master_prompt=master_prompt,
-            temp_tag=temperature_tag(mr.supports_temp, slot.temp_component),
-            temperature=slot.temp_float if mr.supports_temp else None,
-            provider=mr.provider,
-            prompt_file_idx=prompt_file_idx,
-            total_prompt_files=len(s.prompts),
-        )
+    for job in format_jobs(slot, prompt_file_idx, prompt_file, batch):
         result = process_format(job, batch.run)
         if result.timed_out:
             report_model_timeout(mr.actual_model)
@@ -734,6 +743,7 @@ def experiment_log_lines(summary: ExperimentSummary, settings: RunSettings) -> L
         f"Model: {summary.model}",
         f"Prompt(s): {', '.join(settings.prompts)}",
         f"Format(s): {', '.join(settings.formats)}",
+        f"Format hardness: {', '.join(settings.format_hardness)}",
         f"Temperature(s): {', '.join(temps)}",
         f"Iterations: {settings.iterations}", "",
         "Files generated per combination (this run):",
@@ -869,10 +879,10 @@ def run_batch(settings: RunSettings, resume_mode: bool) -> None:
               help='Enable debug logging to stdout and file')
 @click.option('--restart', is_flag=True, default=False,
               help='Force restart: regenerate all iterations even if some exist')
-@click.option('--format-hardness', 'format_hardness',
+@click.option('--format-hardness', 'format_hardness', multiple=True,
               type=click.Choice(['soft', 'hard']),
-              default=None,
-              help='Format prompt hardness: soft (brief) or hard (detailed)')
+              help='Format prompt hardness: soft (brief) or hard (detailed). Repeat for both '
+                   '(--format-hardness soft --format-hardness hard); each prompt runs soft first, then hard')
 @click.option('-y', '--yes', 'assume_yes', is_flag=True, default=False,
               help='Non-interactive: auto-answer yes to confirmations (continue despite '
                    'unavailable models, resume incomplete runs) and use default temperature '

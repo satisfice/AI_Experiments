@@ -41,7 +41,7 @@
   "files": {
     "results/20260101000001-e1-p1-fs-claudehaiku4520251001-txx-01.json": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=54\ntemperature=None\ncafé",
     "results/20260101000001-e1-p1-fs-claudehaiku4520251001-txx-03.json": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=54\ntemperature=None\ncafé",
-    "results/20260101000001-e1.log": "Experiment Log\n==============\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: claude-haiku-4-5-20251001\nPrompt(s): p1.prompt\nFormat(s): json, txt\nTemperature(s): default\nIterations: 3\n\nFiles generated per combination (this run):\n  temperature default, prompt p1.prompt: 4\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000001-e1-p1-fs-claudehaiku4520251001-txx-01.json\n  - 20260101000001-e1-p1-fs-claudehaiku4520251001-txx-03.json\n\nTotal Files Generated: 4\nFiles with Non-ASCII Characters: 2\n",
+    "results/20260101000001-e1.log": "Experiment Log\n==============\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: claude-haiku-4-5-20251001\nPrompt(s): p1.prompt\nFormat(s): json, txt\nFormat hardness: soft\nTemperature(s): default\nIterations: 3\n\nFiles generated per combination (this run):\n  temperature default, prompt p1.prompt: 4\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000001-e1-p1-fs-claudehaiku4520251001-txx-01.json\n  - 20260101000001-e1-p1-fs-claudehaiku4520251001-txx-03.json\n\nTotal Files Generated: 4\nFiles with Non-ASCII Characters: 2\n",
     "results/20260101000002-e1-p1-fs-claudehaiku4520251001-txx-02.txt": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=60\ntemperature=None",
     "results/20260101000002-e1-p1-fs-claudehaiku4520251001-txx-03.txt": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=60\ntemperature=None",
     "results/meta/20260101000001-e1-p1-fs-claudehaiku4520251001-txx-01.meta.json": "{\"responseComplete\": true, \"maxOutputTokens\": 8192, \"usage\": {\"inputTokens\": 54, \"outputTokens\": 77, \"reasoningTokens\": null, \"cachedInputTokens\": null, \"totalTokens\": 131, \"outputChars\": 77}, \"timing\": {\"startedAt\": \"<MEASURED>\", \"finishedAt\": \"<MEASURED>\", \"wallSeconds\": \"<MEASURED>\", \"attemptCount\": 1, \"serverSeconds\": null, \"loadSeconds\": null, \"promptEvalSeconds\": null, \"evalSeconds\": null}, \"attempts\": [{\"attempt\": 1, \"outcome\": \"ok\", \"startedAt\": \"<MEASURED>\", \"wallSeconds\": \"<MEASURED>\", \"usage\": {\"inputTokens\": 54, \"outputTokens\": 77, \"reasoningTokens\": null, \"cachedInputTokens\": null, \"totalTokens\": 131}, \"providerUsage\": {\"fake_prompt_chars\": 54}, \"providerTiming\": {}}]}",
@@ -69,7 +69,9 @@
       "08"
     ],
     "debug": false,
-    "format_hardness": "soft",
+    "format_hardness": [
+      "soft"
+    ],
     "completed": true,
     "manifest": "runs/<RUNID>.manifest.json"
   },

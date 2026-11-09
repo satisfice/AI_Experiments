@@ -255,7 +255,9 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         for flag, key in (("-m", "models"), ("-f", "formats"), ("-p", "prompts"), ("-e", "experiments"), ("-t", "temps")):
             for v in a[key]:
                 out += [flag, v]
-        out += ["-i", str(a["iterations"]), "--format-hardness", a["hardness"]]
+        out += ["-i", str(a["iterations"])]
+        for hardness in ([a["hardness"]] if isinstance(a["hardness"], str) else a["hardness"]):
+            out += ["--format-hardness", hardness]
         return out + list(a["extra"])
 
     # ----- scenarios -----
@@ -275,6 +277,39 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         out = self.run_cli(self.args(models=(OLLAMA_MODEL,), formats=("all",), prompts=("p1.prompt",),
                                      experiments=("e1", "e2"), temps=("05",), iterations=1, hardness="hard"))
         self.assert_snapshot("two_experiments_hard_all_formats", [out])
+
+    def test_both_hardness_values(self):
+        """--format-hardness given twice (hard first): one run makes fs and fh outputs, soft
+        before hard for each prompt, saves both, and a repeat run resumes with nothing to do."""
+        both = dict(models=(OLLAMA_MODEL,), formats=("json", "txt"), prompts=("p1.prompt", "p2.prompt"),
+                    temps=("01",), iterations=1, hardness=("hard", "soft"))
+        self.run_cli(self.args(**both))
+        outputs = self.output_names()
+        self.assertEqual(8, len(outputs), outputs)  # 2 prompts x 2 hardness x 2 formats
+        self.assertEqual(4, len(self.output_names("-fs-")))
+        self.assertEqual(4, len(self.output_names("-fh-")))
+        last_run = json.loads((self.tmp / ".experiment_last_run.json").read_text(encoding="utf-8"))
+        self.assertEqual(["soft", "hard"], last_run["format_hardness"])
+        manifest = json.loads(next((self.tmp / "runs").glob("*.manifest.json")).read_text(encoding="utf-8"))
+        codes = [item["hardness_code"] for item in manifest["items"]]
+        self.assertEqual(["fs", "fs", "fh", "fh"] * 2, codes)  # per prompt: soft formats, then hard
+        soft, hard = self.output_names("-p1-fs-")[0], self.output_names("-p1-fh-")[0]
+        self.assertNotEqual(self.result_text(soft), self.result_text(hard), "soft and hard outputs got the same prompt")
+        self.run_cli(self.args(**both))
+        self.assertEqual(outputs, self.output_names(), "a repeat run should find nothing left to generate")
+
+    def output_names(self, containing=""):
+        """Sorted names of the output files in results/ (logs excluded) whose name contains the text."""
+        return sorted(p.name for p in (self.tmp / "results").glob(f"*{containing}*.*") if p.suffix != ".log")
+
+    def result_text(self, name):
+        return (self.tmp / "results" / name).read_text(encoding="utf-8")
+
+    def test_legacy_single_hardness_string(self):
+        """A last-run file from before 2026-11-09 holds format_hardness as one string."""
+        series = list(experiment.iter_series({"model": [CLOUD_MODEL], "experiments": ["e1"], "prompts": ["p1.prompt"],
+                                              "format_type": ["json"], "format_hardness": "hard"}))
+        self.assertEqual(["fh"], [s.key.hardness_code for s in series])
 
     def test_resume_incomplete_run(self):
         first = self.run_cli(self.args(iterations=1))

@@ -124,7 +124,7 @@ python experiment.py -m <model> -f <format> -p <prompt_file> -e <experiment>
   **Note:** before 2026-11-05 the temperature was only written into the filename and never sent to any model, so all earlier `tNN` result files were generated at each model's **default** temperature.
 - `--restart`: Force all iterations to regenerate, even if output files already exist
 - `--debug`: Enable debug logging
-- `--format-hardness`: Format prompt hardness -- `soft` (brief) or `hard` (detailed)
+- `--format-hardness`: Format prompt hardness -- `soft` (brief) or `hard` (detailed). Give it twice (`--format-hardness soft --format-hardness hard`) to run both in one run: for each prompt file, every format at soft, then every format at hard (loop order model → experiment → temperature → prompt file → hardness → format → iteration). Interactively, answer `soft`, `hard` or `both`. `.experiment_last_run.json` saves the value as a list (`["soft", "hard"]`); files from before 2026-11-09 hold one string and are still read.
 - `-y, --yes`: Non-interactive mode. Auto-answers yes to "Continue with experiment?" (shown when a model is unreachable) and "Resume from where you left off?", and uses the model default temperature if no `-t` is given. Other missing parameters are still prompted for, so supply them all on the command line. Used by `experiment_server.py`.
 
 - `--start-ollama / --no-start-ollama`: If any selected model runs on Ollama and the Ollama server isn't answering at `http://localhost:11434`, start `ollama serve` in the background before the model access check (default: start). See `ollama_service.py`.
@@ -170,7 +170,7 @@ python experiment.py -m gpt4 -f all -p prompt1.txt -p prompt2.txt -e "test" -i 2
 
 ### experiment_server.py (Experiment Runner web front-end)
 
-A browser front-end for `experiment.py`. Pick models, formats, and prompts from checkbox lists, set experiment name(s), iterations, temperatures, and format hardness, then click **Run experiment**. The server runs `experiment.py --yes` as a subprocess and streams its output to the page.
+A browser front-end for `experiment.py`. Pick models, formats, and prompts from checkbox lists, set experiment name(s), iterations, temperatures, and format hardness (check soft, hard or both; at least one), then click **Run experiment**. The server runs `experiment.py --yes` as a subprocess and streams its output to the page.
 
 ```bash
 python experiment_server.py [--port PORT] [--host HOST]
@@ -530,7 +530,7 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 
 ## Architecture
 
-- `experiment.py`: CLI entry point for batch LLM generation using Click; runs the model → experiment → temperature → prompt file → format → iteration loops
+- `experiment.py`: CLI entry point for batch LLM generation using Click; runs the model → experiment → temperature → prompt file → hardness → format → iteration loops
 - `experiment_prompts.py`: Interactive input for `experiment.py` (prompts for missing parameters with the previous run's values as Option 0, yes/no confirmations, model access report)
 - `experiment_files.py`: Output filename construction, meta sidecar writing (usage and timing), resume scanning of `results/`, the list of output series a run produces, and saving/loading `.experiment_last_run.json` (saved at run start, marked completed at the end)
 - `run_manifest.py`: Run manifest (`runs/<start>.manifest.json`, one item per output), the per-output progress log (`runs/<start>.progress.log`), and the status of the most recent run (done/missing outputs) used by the web front-end and the CLI

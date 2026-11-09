@@ -11,7 +11,7 @@ from typing import Callable, Dict, List, Optional
 import click
 
 from config import VALID_FORMATS, get_available_models, resolve_model_name
-from experiment_files import RunSettings
+from experiment_files import VALID_HARDNESS, RunSettings, normalize_hardness
 from run_manifest import manifest_status, status_summary
 from utils import format_error
 
@@ -243,7 +243,7 @@ def show_previous_config(previous_config: dict) -> None:
     click.echo(f"  Experiments:  {joined('experiments')}")
     click.echo(f"  Iterations:   {previous_config.get('iterations', 'not set')}")
     click.echo(f"  Temperatures: {joined('temperatures') if previous_config.get('temperatures') else 'default'}")
-    click.echo(f"  Format Hardness: {previous_config.get('format_hardness', 'not set')}")
+    click.echo(f"  Format Hardness: {', '.join(normalize_hardness(previous_config.get('format_hardness'))) or 'not set'}")
     click.echo()
 
 
@@ -266,10 +266,16 @@ def ask_models(previous_config: Optional[dict]) -> tuple:
                                        previous_value=previous_value(previous_config, 'model')), "model")
 
 
-def ask_hardness(previous_config: Optional[dict]) -> str:
-    previous_hardness = previous_config.get('format_hardness') if previous_config else None
-    return click.prompt("Enter format hardness", type=click.Choice(['soft', 'hard']),
-                        default=previous_hardness or 'soft', show_default=True)
+BOTH_HARDNESS = 'both'  # answer to ask_hardness meaning every value in VALID_HARDNESS
+
+
+def ask_hardness(previous_config: Optional[dict]) -> tuple:
+    """Ask for the format hardness: soft, hard, or both. Returns a tuple of values."""
+    previous = normalize_hardness(previous_config.get('format_hardness')) if previous_config else []
+    default = BOTH_HARDNESS if len(previous) > 1 else (previous[0] if previous else 'soft')
+    answer = click.prompt("Enter format hardness", type=click.Choice([*VALID_HARDNESS, BOTH_HARDNESS]),
+                          default=default, show_default=True)
+    return VALID_HARDNESS if answer == BOTH_HARDNESS else (answer,)
 
 
 def ask_iterations(previous_config: Optional[dict]) -> int:

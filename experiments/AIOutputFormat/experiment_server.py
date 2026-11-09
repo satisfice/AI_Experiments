@@ -200,9 +200,15 @@ def validate_params(params: dict) -> Optional[str]:
         _require_subset("prompt file", params["prompts"], [p["file"] for p in list_prompt_files()]),
         _validate_experiments(params["experiments"]),
         _validate_numbers(params["iterations"], params["temperatures"]),
-        None if params["hardness"] in ("soft", "hard") else f"Unknown format hardness: {params['hardness']!r}",
+        _require_subset("format hardness", params["hardness"], ["soft", "hard"]),
     ]
     return next((c for c in checks if c), None)
+
+
+def _as_list(value) -> List[str]:
+    """A request value as a list of strings: one string (older pages sent hardness that
+    way) becomes a one-item list."""
+    return [value] if isinstance(value, str) else [str(v) for v in value or []]
 
 
 def normalize_params(raw: dict) -> dict:
@@ -217,7 +223,7 @@ def normalize_params(raw: dict) -> dict:
         "experiments": str_list("experiments"),
         "temperatures": str_list("temperatures"),
         "iterations": raw.get("iterations", 1),
-        "hardness": raw.get("hardness", "soft"),
+        "hardness": _as_list(raw.get("hardness", ["soft"])),
         "restart": bool(raw.get("restart")),
         "debug": bool(raw.get("debug")),
     }
@@ -230,7 +236,10 @@ def build_command(params: dict) -> List[str]:
                       ("-e", "experiments"), ("-t", "temperatures")):
         for value in params[key]:
             args += [flag, value]
-    args += ["-i", str(params["iterations"]), "--format-hardness", params["hardness"], "--yes"]
+    args += ["-i", str(params["iterations"])]
+    for hardness in params["hardness"]:
+        args += ["--format-hardness", hardness]
+    args.append("--yes")
     if params["restart"]:
         args.append("--restart")
     if params["debug"]:
