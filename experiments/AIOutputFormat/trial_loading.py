@@ -284,6 +284,15 @@ def _parse_content(content: str, ext: str):
     return items, had_codeblock, codeblock_cleanups, parser_cleanups, parser_quality_issues
 
 
+def _duplicate_counts(items: List[str]) -> dict:
+    """Duplicate counts for one trial's (cleaned) items:
+    duplicatedItems = how many distinct items occur more than once;
+    totalDuplicates = every occurrence beyond each item's first.
+    E.g. [cat, cat, cat, dog, dog, eel] -> duplicatedItems 2, totalDuplicates 3."""
+    repeated = [count for count in Counter(items).values() if count > 1]
+    return {"duplicatedItems": len(repeated), "totalDuplicates": sum(count - 1 for count in repeated)}
+
+
 def _parse_and_build_file_metadata(
     file_path: Path,
     content: str,
@@ -323,10 +332,7 @@ def _parse_and_build_file_metadata(
     _merge_sidecar_metadata(file_path, metadata)
     _flag_incomplete_response(metadata)
 
-    # Track duplicates
-    item_counts = Counter(items)
-    metadata["duplicates"] = sum(1 for count in item_counts.values() if count > 1)
-
+    metadata.update(_duplicate_counts(items))
     metadata = reorder_metadata(metadata)
     return items, metadata, source_items
 

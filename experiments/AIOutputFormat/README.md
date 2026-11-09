@@ -229,7 +229,7 @@ summarize.py works on one **target folder**, `results/` unless `-t` names anothe
 
 **Summary file names.** Every file from one run shares a prefix: `<experiment>_<YYYYMMDDHHMMSS>` when all the summarized trials belong to one experiment (e.g. with `-e`, or a folder holding one experiment), otherwise `all_<YYYYMMDDHHMMSS>`. The stamp is when summarize.py ran, so earlier runs are never overwritten:
 
-- `<prefix>_results.json`: every trial's metadata and items (after cleanup)
+- `<prefix>_results.json`: every trial's metadata and items (after cleanup). Duplicate counts per trial: `duplicatedItems` is how many distinct items occur more than once, and `totalDuplicates` counts every occurrence after an item's first (`cat, cat, cat, dog, dog, eel` gives 2 and 3). These replace the single `duplicates` field (equal to `duplicatedItems`) in results files from before 2026-11-09.
 - `<prefix>_quality.json` (when there are quality issues)
 - `<prefix>_unique_items.txt`: each distinct item after cleanup (lowercased, punctuation, bullets, numbers and quotes stripped), sorted
 - `<prefix>_unique_source_items.txt`: each distinct item exactly as the parser extracted it, before cleanup (original case and stray characters kept), sorted by its first run of letters ignoring case, so variants of one name sit together. Line breaks inside an item are written as `\n`, so each line is one item. Compare it with `_unique_items.txt` to see what cleanup changed.
