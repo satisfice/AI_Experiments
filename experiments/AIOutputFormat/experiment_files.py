@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Output-file naming, resume scanning, and run-configuration persistence for experiment.py.
+"""Output-file naming, meta sidecars, resume scanning, and run-configuration persistence for experiment.py.
 
 Output files are named TIMESTAMP-EXPERIMENT-PROMPT-HARDNESS-MODEL-tNN-II.EXT and live in
 results/. The most recent run's parameters are kept in .experiment_last_run.json (also read
@@ -16,7 +16,7 @@ from itertools import product
 from pathlib import Path
 from typing import Iterator, List, Optional, Tuple
 
-from config import (FORMAT_EXTENSIONS, VALID_FORMATS, model_supports_temperature, parse_temperature,
+from config import (FORMAT_EXTENSIONS, VALID_FORMATS, get_max_output_tokens, model_supports_temperature, parse_temperature,
                     resolve_model_name, sanitize_model_name)
 
 # Shared with experiment.py so every log line carries the same logger name.
@@ -238,3 +238,23 @@ def generate_filename(timestamp: str, key: OutputKey, temp_tag: str, index: int)
 def get_first_iteration_timestamp() -> str:
     """Return current timestamp for output files (YYYYMMDDHHmmss)."""
     return datetime.now().strftime("%Y%m%d%H%M%S")
+
+
+def write_meta_sidecar(filename: str, generation, effort: Optional[str]) -> None:
+    """Write results/meta/<stem>.meta.json: whether the response was complete, the output-token
+    cap sent (settings.max_output_tokens), the thinking effort sent (only for models with
+    an "effort" setting in models.json), normalized token usage and timing for the trial, and
+    every attempt with the provider's own usage and timing figures (summarize.py copies all
+    but "attempts" into results.json). generation is experiment.Generation."""
+    meta_dir = Path("results") / "meta"
+    meta_dir.mkdir(exist_ok=True)
+    meta = {"responseComplete": generation.response_complete, "maxOutputTokens": get_max_output_tokens()}
+    if not generation.response_complete and generation.incomplete_reason:
+        meta["incompleteReason"] = generation.incomplete_reason
+    if effort:
+        meta["effort"] = effort
+    meta["usage"] = {**generation.usage.to_dict(), "outputChars": len(generation.output)}
+    meta["timing"] = generation.timing_dict()
+    meta["attempts"] = [attempt.to_dict() for attempt in generation.attempts]
+    with open(meta_dir / (Path(filename).stem + ".meta.json"), 'w', encoding='utf-8') as f:
+        json.dump(meta, f)

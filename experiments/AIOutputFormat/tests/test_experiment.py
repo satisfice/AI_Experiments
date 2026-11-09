@@ -32,6 +32,7 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_DIR))
 
 import experiment  # noqa: E402
+from providers import ModelResponse, Usage  # noqa: E402
 import run_manifest  # noqa: E402
 
 SNAPSHOT_DIR = Path(__file__).resolve().parent / "snapshots"
@@ -56,6 +57,9 @@ VOLATILE_PATTERNS = [
     (re.compile(r"runs/\d{14}(-\d+)?\."), "runs/<RUNID>."),                       # run manifest / progress log
     (re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", re.M), "<TIME> "),           # progress log line time
 ]
+
+# Measured times in meta sidecars (results/meta/*.meta.json), replaced before comparing.
+VOLATILE_META_KEYS = {"startedAt", "finishedAt", "wallSeconds"}
 
 
 def fake_output(model_name: str, prompt: str, temperature=None) -> str:
@@ -85,7 +89,9 @@ class FakeModels:
             raise TimeoutError("fake timeout")
         if self.calls in self.error_on_calls:
             raise ValueError(f"fake error on call {self.calls}")
-        return fake_output(model_name, prompt, temperature), True, None
+        text = fake_output(model_name, prompt, temperature)
+        return ModelResponse(text, usage=Usage(input_tokens=len(prompt), output_tokens=len(text)),
+                             provider_usage={"fake_prompt_chars": len(prompt)})
 
 
 class ExperimentCharacterizationTest(unittest.TestCase):
@@ -134,9 +140,27 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         files = {}
         for path in sorted((self.tmp / "results").rglob("*")):
             if path.is_file():
-                files[path.relative_to(self.tmp).as_posix()] = path.read_text(encoding="utf-8")
+                files[path.relative_to(self.tmp).as_posix()] = self.file_contents(path)
         return {"console": [self.normalize(o) for o in outputs], "files": files, "last_run": self.observed_last_run(),
                 "runs": self.observed_runs()}
+
+    @staticmethod
+    def file_contents(path):
+        """A results/ file's text; for a meta sidecar, with measured times masked."""
+        text = path.read_text(encoding="utf-8")
+        if not path.name.endswith(".meta.json"):
+            return text
+        return json.dumps(ExperimentCharacterizationTest.mask_times(json.loads(text)))
+
+    @staticmethod
+    def mask_times(value):
+        """Copy of a decoded sidecar with VOLATILE_META_KEYS values replaced by "<MEASURED>"."""
+        if isinstance(value, dict):
+            return {k: "<MEASURED>" if k in VOLATILE_META_KEYS else ExperimentCharacterizationTest.mask_times(v)
+                    for k, v in value.items()}
+        if isinstance(value, list):
+            return [ExperimentCharacterizationTest.mask_times(v) for v in value]
+        return value
 
     def observed_last_run(self):
         """The saved .experiment_last_run.json without its start/finish times; manifest path normalized."""

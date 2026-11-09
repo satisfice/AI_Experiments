@@ -235,8 +235,15 @@ def _merge_format_issues(metadata: dict, parser_quality_issues: List[str]) -> No
         metadata["formatIssues"] = format_issues
 
 
+# Sidecar keys kept out of results.json: per-attempt records carrying the providers' raw
+# usage and timing figures, which stay in the sidecar only.
+SIDECAR_ONLY_KEYS = {"attempts"}
+
+
 def _merge_sidecar_metadata(file_path: Path, metadata: dict) -> None:
-    """Load and merge metadata from the sidecar meta/<stem>.meta.json next to file_path, if it exists."""
+    """Merge the sidecar meta/<stem>.meta.json next to file_path, if it exists, into metadata:
+    every key except SIDECAR_ONLY_KEYS (responseComplete, incompleteReason, maxOutputTokens,
+    effort, and the normalized usage and timing). An unreadable sidecar is reported and skipped."""
     meta_path = file_path.parent / META_SUBDIR / (file_path.stem + ".meta.json")
     if not meta_path.exists():
         return
@@ -244,12 +251,10 @@ def _merge_sidecar_metadata(file_path: Path, metadata: dict) -> None:
     try:
         with open(meta_path, 'r', encoding='utf-8') as mf:
             file_meta = json.load(mf)
-        if "responseComplete" in file_meta:
-            metadata["responseComplete"] = file_meta["responseComplete"]
-        if "incompleteReason" in file_meta:
-            metadata["incompleteReason"] = file_meta["incompleteReason"]
-    except Exception:
-        pass
+    except (OSError, ValueError) as e:
+        click.echo(f"Warning: could not read sidecar {meta_path}: {e}", err=True)
+        return
+    metadata.update({key: value for key, value in file_meta.items() if key not in SIDECAR_ONLY_KEYS})
 
 
 def _flag_incomplete_response(metadata: dict) -> None:

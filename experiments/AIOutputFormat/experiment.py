@@ -7,23 +7,24 @@ experiment_prompts.py; output naming, resume scanning and saved run settings
 in experiment_files.py; the run manifest and progress log (runs/) in run_manifest.py.
 """
 
-import json
 import logging
 import sys
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import click
 
-from config import (VALID_FORMATS, get_available_models, get_format_instruction, get_max_output_tokens,
+from config import (VALID_FORMATS, get_available_models, get_format_instruction,
                     get_model_effort, get_model_timeout, model_supports_temperature, parse_temperature,
                     resolve_model_name)
 from ollama_service import ensure_ollama_running
-from providers import CallOptions, generate, get_provider, invoke_ollama, reinitialize_ollama_model
+from providers import (SERVER_TIMING_FIELDS, CallOptions, ModelResponse, Usage, generate, get_provider,
+                       invoke_ollama, reinitialize_ollama_model)
 from utils import format_error
-from experiment_files import (OutputKey, RunSettings, find_completed_iterations, generate_filename,
+from experiment_files import (OutputKey, write_meta_sidecar, RunSettings, find_completed_iterations, generate_filename,
                               get_first_iteration_timestamp, hardness_code_for, iter_series, load_run_config,
                               mark_run_completed, normalize_formats, run_config_dict, save_run_config,
                               temperature_tag)
@@ -138,20 +139,69 @@ class FormatResult:
     timed_out: bool = False                  # True if a generation exhausted all timeout retries
 
 
+def now_iso() -> str:
+    """Local wall-clock time with UTC offset, e.g. 2026-11-09T14:03:07.123-05:00."""
+    return datetime.now().astimezone().isoformat(timespec="milliseconds")
+
+
+@dataclass
+class Attempt:
+    """One model call within a trial: when it started, how long it took, how it ended."""
+    number: int                  # 1-based attempt number
+    started_at: str = field(default_factory=now_iso)
+    outcome: str = "error"       # "ok", "timeout" or "error"
+    wall_seconds: Optional[float] = None
+    response: Optional[ModelResponse] = None  # set when outcome is "ok"
+
+    def to_dict(self) -> dict:
+        """Sidecar record. providerUsage/providerTiming are the provider's own figures, unchanged."""
+        response = self.response
+        return {"attempt": self.number, "outcome": self.outcome, "startedAt": self.started_at,
+                "wallSeconds": self.wall_seconds,
+                "usage": response.usage.to_dict() if response else None,
+                "providerUsage": response.provider_usage if response else None,
+                "providerTiming": response.provider_timing if response else None}
+
+
 @dataclass
 class Generation:
-    """Outcome of one generate_with_retries call."""
+    """Outcome of one generate_with_retries call (one trial), with every attempt it took."""
     output: Optional[str] = None
     response_complete: bool = True
     incomplete_reason: Optional[str] = None
     failed: bool = False       # a non-timeout error occurred (not retried)
     timed_out: bool = False    # at least one attempt timed out
     saved_file: Optional[Tuple[str, bool]] = None  # (filename, has_non_ascii) once written
+    attempts: List[Attempt] = field(default_factory=list)
+    started_at: str = field(default_factory=now_iso)
+    finished_at: Optional[str] = None
+    wall_seconds: Optional[float] = None  # first attempt's start to the end of the last, retry waits included
+    _clock_start: float = field(default_factory=time.monotonic, repr=False)
 
     @property
     def retries_exhausted(self) -> bool:
         """Timed out and never produced output: the model should be skipped."""
         return self.timed_out and self.output is None
+
+    def finish(self) -> None:
+        """Record the trial's end time and total wall time."""
+        self.finished_at = now_iso()
+        self.wall_seconds = round(time.monotonic() - self._clock_start, 3)
+
+    @property
+    def usage(self) -> Usage:
+        """Tokens spent over all attempts (failed ones report none, so only time counts for them)."""
+        return sum((a.response.usage for a in self.attempts if a.response), Usage())
+
+    def timing_dict(self) -> dict:
+        """Normalized timing for the sidecar and results.json. Server timings come from the
+        final attempt and are null for providers that do not report them (OpenAI, Anthropic)."""
+        final = self.attempts[-1].response if self.attempts and self.attempts[-1].response else None
+        server = final.provider_timing if final else {}
+        timing = {"startedAt": self.started_at, "finishedAt": self.finished_at,
+                  "wallSeconds": self.wall_seconds, "attemptCount": len(self.attempts)}
+        timing.update({name: server.get(name) for name in SERVER_TIMING_FIELDS})
+        return timing
 
 
 def resolve_resume_state(job: FormatJob, run: RunContext) -> Tuple[Dict[int, tuple], str]:
@@ -207,20 +257,49 @@ def _handle_timeout(job: FormatJob, iteration: int, attempt: int) -> None:
         reinitialize_ollama_model(model)
 
 
+def timed_attempt(job: FormatJob, prompt: str, number: int, result: Generation) -> ModelResponse:
+    """Make one model call, recording it in result.attempts with its outcome and wall time
+    (also when it raises). Returns the ModelResponse; exceptions propagate."""
+    attempt = Attempt(number)
+    result.attempts.append(attempt)
+    clock_start = time.monotonic()
+    try:
+        attempt.response = generate(job.key.model, prompt, provider=job.provider,
+                                    options=CallOptions(temperature=job.temperature))
+        attempt.outcome = "ok"
+        return attempt.response
+    except TimeoutError:
+        attempt.outcome = "timeout"
+        raise
+    finally:
+        attempt.wall_seconds = round(time.monotonic() - clock_start, 3)
+
+
 def generate_with_retries(job: FormatJob, prompt: str, iteration: int) -> Generation:
-    """Call the model, retrying (after reinitializing) on timeouts only.
+    """Call the model, retrying (after reinitializing) on timeouts only. The Generation
+    records every attempt and the trial's total time, including retries and the waits
+    between them.
 
     Ctrl-C exits the program. Any other error ends this iteration without retry.
     """
-    model = job.key.model
     result = Generation()
+    try:
+        run_attempts(job, prompt, iteration, result)
+    finally:
+        result.finish()
+    return result
+
+
+def run_attempts(job: FormatJob, prompt: str, iteration: int, result: Generation) -> None:
+    """The retry loop of generate_with_retries; fills in result."""
     for attempt in range(1, MAX_GENERATION_RETRIES + 2):
         try:
-            logger.debug(f"Calling generate() for {model} (attempt {attempt}/{MAX_GENERATION_RETRIES + 1})")
-            result.output, result.response_complete, result.incomplete_reason = generate(
-                model, prompt, provider=job.provider, options=CallOptions(temperature=job.temperature))
+            logger.debug(f"Calling generate() for {job.key.model} (attempt {attempt}/{MAX_GENERATION_RETRIES + 1})")
+            response = timed_attempt(job, prompt, attempt, result)
+            result.output, result.response_complete, result.incomplete_reason = (
+                response.text, response.complete, response.incomplete_reason)
             result.failed = result.timed_out = False
-            return result
+            return
         except KeyboardInterrupt:
             logger.warning("Processing interrupted by user")
             click.echo(format_error("experiment", "Processing cancelled by user"), err=True)
@@ -232,23 +311,7 @@ def generate_with_retries(job: FormatJob, prompt: str, iteration: int) -> Genera
             result.failed = True
             report(f"Error processing {progress_label(job)}, iteration {iteration}: {type(e).__name__}: {e}",
                    logging.ERROR, err=True, exc_info=True)
-            return result
-    return result
-
-
-def write_meta_sidecar(filename: str, generation: Generation, effort: Optional[str]) -> None:
-    """Write results/meta/<stem>.meta.json: whether the response was complete, the output-token
-    cap sent (settings.max_output_tokens), and the thinking effort sent (only for models with
-    an "effort" setting in models.json)."""
-    meta_dir = Path("results") / "meta"
-    meta_dir.mkdir(exist_ok=True)
-    meta = {"responseComplete": generation.response_complete, "maxOutputTokens": get_max_output_tokens()}
-    if not generation.response_complete and generation.incomplete_reason:
-        meta["incompleteReason"] = generation.incomplete_reason
-    if effort:
-        meta["effort"] = effort
-    with open(meta_dir / (Path(filename).stem + ".meta.json"), 'w', encoding='utf-8') as f:
-        json.dump(meta, f)
+            return
 
 
 def save_output(filename: str, generation: Generation, effort: Optional[str] = None) -> Optional[Tuple[str, bool]]:

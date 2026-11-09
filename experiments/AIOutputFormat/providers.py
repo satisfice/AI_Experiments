@@ -9,7 +9,7 @@ import sys
 import json
 import urllib.request
 import urllib.error
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Optional
 from dotenv import load_dotenv
 from config import get_max_output_tokens, get_model_effort, get_model_timeout
@@ -87,6 +87,66 @@ def reinitialize_ollama_model(model_name: str, base_url: str = "http://localhost
 OLLAMA_BASE_URL = "http://localhost:11434"
 
 
+# ---------------------------------------------------------------------------
+# Provider-neutral result: text, completion status, token usage, timings
+# ---------------------------------------------------------------------------
+
+def _sum_known(*values: Optional[int]) -> Optional[int]:
+    """Sum the values that are not None; None if all are None (nothing reported)."""
+    known = [v for v in values if v is not None]
+    return sum(known) if known else None
+
+
+@dataclass(frozen=True)
+class Usage:
+    """Token usage normalized across providers. None = the provider did not report it.
+
+    input_tokens:        every prompt token, cached or not (Anthropic reports cache reads and
+                         cache writes apart from input_tokens; they are added in here).
+    output_tokens:       every generated token, reasoning/thinking included (what is billed).
+    reasoning_tokens:    the part of output_tokens spent on reasoning, where reported.
+    cached_input_tokens: the part of input_tokens read from a prompt cache, where reported.
+    Counts use each provider's own tokenizer, so they do not compare across model families.
+    """
+    input_tokens: Optional[int] = None
+    output_tokens: Optional[int] = None
+    reasoning_tokens: Optional[int] = None
+    cached_input_tokens: Optional[int] = None
+
+    @property
+    def total_tokens(self) -> Optional[int]:
+        return _sum_known(self.input_tokens, self.output_tokens)
+
+    def __add__(self, other: "Usage") -> "Usage":
+        """Field-by-field sum, used to total a trial's attempts."""
+        return Usage(_sum_known(self.input_tokens, other.input_tokens),
+                     _sum_known(self.output_tokens, other.output_tokens),
+                     _sum_known(self.reasoning_tokens, other.reasoning_tokens),
+                     _sum_known(self.cached_input_tokens, other.cached_input_tokens))
+
+    def to_dict(self) -> dict:
+        """camelCase dict for the meta sidecar and results.json; unreported fields are null."""
+        return {"inputTokens": self.input_tokens, "outputTokens": self.output_tokens,
+                "reasoningTokens": self.reasoning_tokens, "cachedInputTokens": self.cached_input_tokens,
+                "totalTokens": self.total_tokens}
+
+
+@dataclass(frozen=True)
+class ModelResponse:
+    """What generate() returns for one model call.
+
+    usage is normalized (see Usage). provider_usage is the provider's own usage record,
+    unchanged, so nothing reported is lost. provider_timing holds server-side timings in
+    seconds under provider-neutral names (only Ollama reports them; empty otherwise).
+    """
+    text: str
+    complete: bool = True
+    incomplete_reason: Optional[str] = None
+    usage: Usage = Usage()
+    provider_usage: dict = field(default_factory=dict)
+    provider_timing: dict = field(default_factory=dict)
+
+
 @dataclass(frozen=True)
 class CallOptions:
     """Per-call settings for generate(). None means 'use the default'."""
@@ -127,14 +187,28 @@ def _post_ollama(payload: dict, timeout: int) -> dict:
         return json.loads(response.read().decode('utf-8'))
 
 
-def _ollama_result(result: dict) -> tuple:
-    """(text, complete, incomplete_reason) from an Ollama reply."""
+# Ollama reply fields that are usage or timing (durations are in nanoseconds).
+OLLAMA_USAGE_FIELDS = ("prompt_eval_count", "eval_count", "total_duration", "load_duration",
+                       "prompt_eval_duration", "eval_duration")
+# Ollama duration field -> provider-neutral timing name (seconds).
+OLLAMA_TIMING_NAMES = {"total_duration": "serverSeconds", "load_duration": "loadSeconds",
+                       "prompt_eval_duration": "promptEvalSeconds", "eval_duration": "evalSeconds"}
+# Server-side timing names a ModelResponse can carry; null in the sidecar when not reported.
+SERVER_TIMING_FIELDS = tuple(OLLAMA_TIMING_NAMES.values())
+
+
+def _ollama_result(result: dict) -> ModelResponse:
+    """ModelResponse from an Ollama reply. eval_count includes any thinking tokens; Ollama
+    does not report them apart, so reasoning_tokens stays None."""
     if "response" not in result:
         raise ValueError(f"Unexpected Ollama response: {result}")
     logger.debug(f"Ollama response length: {len(result['response'])}")
     done_reason = result.get("done_reason", "stop")
     complete = done_reason == "stop"
-    return result["response"], complete, done_reason if not complete else None
+    raw = {name: result[name] for name in OLLAMA_USAGE_FIELDS if name in result}
+    timing = {OLLAMA_TIMING_NAMES[name]: round(raw[name] / 1e9, 3) for name in OLLAMA_TIMING_NAMES if name in raw}
+    return ModelResponse(result["response"], complete, done_reason if not complete else None,
+                         Usage(raw.get("prompt_eval_count"), raw.get("eval_count")), raw, timing)
 
 
 def _raise_for_url_error(error: urllib.error.URLError, model_name: str, timeout: int):
@@ -148,7 +222,7 @@ def _raise_for_url_error(error: urllib.error.URLError, model_name: str, timeout:
     raise ConnectionError(f"Cannot reach Ollama at {OLLAMA_BASE_URL}: {error}")
 
 
-def invoke_ollama(model_name: str, prompt: str, timeout: int = 600, temperature: Optional[float] = None) -> tuple:
+def invoke_ollama(model_name: str, prompt: str, timeout: int = 600, temperature: Optional[float] = None) -> ModelResponse:
     """
     Invoke Ollama model via HTTP API.
 
@@ -159,7 +233,7 @@ def invoke_ollama(model_name: str, prompt: str, timeout: int = 600, temperature:
         temperature: Sampling temperature; None uses the model's default
 
     Returns:
-        (response text, complete, incomplete_reason)
+        ModelResponse (text, completion status, usage, server timings)
 
     Raises:
         TimeoutError: If the request times out
@@ -204,7 +278,7 @@ def _sdk_client(package: str, class_name: str, label: str, env_var: str):
     return client_class(api_key=api_key)
 
 
-def _call_sdk(label: str, model_name: str, prompt: str, request: Callable[[], tuple]) -> tuple:
+def _call_sdk(label: str, model_name: str, prompt: str, request: Callable[[], ModelResponse]) -> ModelResponse:
     """Run one SDK request with shared debug logging and error reporting."""
     try:
         logger.debug(f"{label} API call for {model_name}")
@@ -223,7 +297,32 @@ def _completion(label: str, content: str, reason: str, complete_reason: str) -> 
     return content, complete, reason if not complete else None
 
 
-def _openai_send(client, model_name: str, prompt: str, extra: dict) -> tuple:
+def _raw_usage(sdk_usage) -> dict:
+    """The SDK's usage object as a plain dict (empty if the reply had none)."""
+    return sdk_usage.model_dump(mode="json") if sdk_usage is not None else {}
+
+
+def _detail(raw: dict, group: str, name: str) -> Optional[int]:
+    """raw[group][name], or None when the group or field is absent."""
+    return (raw.get(group) or {}).get(name)
+
+
+def openai_usage(raw: dict) -> Usage:
+    """Normalize OpenAI chat-completion usage. prompt_tokens already includes cached tokens."""
+    return Usage(raw.get("prompt_tokens"), raw.get("completion_tokens"),
+                 _detail(raw, "completion_tokens_details", "reasoning_tokens"),
+                 _detail(raw, "prompt_tokens_details", "cached_tokens"))
+
+
+def anthropic_usage(raw: dict) -> Usage:
+    """Normalize Anthropic usage. input_tokens excludes cache reads and writes, so they are
+    added to make input_tokens the whole prompt; output_tokens already includes thinking."""
+    cache_read = raw.get("cache_read_input_tokens")
+    return Usage(_sum_known(raw.get("input_tokens"), cache_read, raw.get("cache_creation_input_tokens")),
+                 raw.get("output_tokens"), _detail(raw, "output_tokens_details", "thinking_tokens"), cache_read)
+
+
+def _openai_send(client, model_name: str, prompt: str, extra: dict) -> ModelResponse:
     response = client.chat.completions.create(
         model=model_name,
         messages=[{"role": "user", "content": prompt}],
@@ -232,7 +331,9 @@ def _openai_send(client, model_name: str, prompt: str, extra: dict) -> tuple:
         **extra
     )
     choice = response.choices[0]
-    return _completion("OpenAI", choice.message.content, choice.finish_reason, "stop")
+    raw = _raw_usage(response.usage)
+    return ModelResponse(*_completion("OpenAI", choice.message.content, choice.finish_reason, "stop"),
+                         openai_usage(raw), raw)
 
 
 def anthropic_kwargs(model_name: str) -> dict:
@@ -241,7 +342,7 @@ def anthropic_kwargs(model_name: str) -> dict:
     return {"output_config": {"effort": effort}} if effort else {}
 
 
-def _anthropic_send(client, model_name: str, prompt: str, extra: dict) -> tuple:
+def _anthropic_send(client, model_name: str, prompt: str, extra: dict) -> ModelResponse:
     # No sampling parameters are sent: since Anthropic API version 2026-10-21 (the
     # default from anthropic SDK 2.x), temperature/top_p/top_k return a 400 on every
     # Claude model, and anthropic 2.6.0's messages.create has no temperature
@@ -260,7 +361,9 @@ def _anthropic_send(client, model_name: str, prompt: str, extra: dict) -> tuple:
         **extra
     )
     text = "".join(block.text for block in response.content if block.type == "text")
-    return _completion("Anthropic", text, response.stop_reason, "end_turn")
+    raw = _raw_usage(response.usage)
+    return ModelResponse(*_completion("Anthropic", text, response.stop_reason, "end_turn"),
+                         anthropic_usage(raw), raw)
 
 
 @dataclass(frozen=True)
@@ -270,32 +373,32 @@ class SdkSpec:
     package: str        # pip/import name
     class_name: str     # client class in that package
     env_var: str        # environment variable holding the API key
-    send: Callable      # send(client, model_name, prompt, extra_kwargs) -> (text, complete, reason)
+    send: Callable      # send(client, model_name, prompt, extra_kwargs) -> ModelResponse
 
 
 OPENAI = SdkSpec("OpenAI", "openai", "OpenAI", "OPENAI_API_KEY", _openai_send)
 ANTHROPIC = SdkSpec("Anthropic", "anthropic", "Anthropic", "ANTHROPIC_API_KEY", _anthropic_send)
 
 
-def _invoke_sdk(spec: SdkSpec, model_name: str, prompt: str, extra: dict) -> tuple:
+def _invoke_sdk(spec: SdkSpec, model_name: str, prompt: str, extra: dict) -> ModelResponse:
     """Create the SDK client and send one prompt with the provider-specific extra arguments."""
     client = _sdk_client(spec.package, spec.class_name, spec.label, spec.env_var)
     return _call_sdk(spec.label, model_name, prompt, lambda: spec.send(client, model_name, prompt, extra))
 
 
-def invoke_openai(model_name: str, prompt: str, temperature: Optional[float] = None) -> tuple:
+def invoke_openai(model_name: str, prompt: str, temperature: Optional[float] = None) -> ModelResponse:
     """Invoke an OpenAI model (e.g. "gpt-4") via the OpenAI SDK.
 
-    Returns (response text, complete, incomplete_reason). Raises ValueError if
+    Returns a ModelResponse. Raises ValueError if
     OPENAI_API_KEY is not set or the model fails. temperature None = model default.
     """
     return _invoke_sdk(OPENAI, model_name, prompt, temperature_kwargs(temperature))
 
 
-def invoke_anthropic(model_name: str, prompt: str, temperature: Optional[float] = None) -> tuple:
+def invoke_anthropic(model_name: str, prompt: str, temperature: Optional[float] = None) -> ModelResponse:
     """Invoke an Anthropic model (e.g. "claude-haiku-4-5") via the Anthropic SDK.
 
-    Returns (response text, complete, incomplete_reason). Raises ValueError if
+    Returns a ModelResponse. Raises ValueError if
     ANTHROPIC_API_KEY is not set or the model fails.
 
     temperature must be None: Claude models no longer accept sampling parameters
@@ -314,7 +417,7 @@ def invoke_anthropic(model_name: str, prompt: str, temperature: Optional[float] 
 # Entry point
 # ---------------------------------------------------------------------------
 
-def _invoke(provider, model_name: str, prompt: str, options: CallOptions) -> tuple:
+def _invoke(provider, model_name: str, prompt: str, options: CallOptions) -> ModelResponse:
     """Call a provider; only Ollama takes the timeout (the SDKs handle their own)."""
     if provider is invoke_ollama:
         return invoke_ollama(model_name, prompt, timeout=options.timeout, temperature=options.temperature)
@@ -333,9 +436,10 @@ def _report_generation_failure(model_name: str, error: Exception) -> None:
     print_error("providers", f"{type(error).__name__}: {error}")
 
 
-def generate(model_name: str, prompt: str, provider=None, options: Optional[CallOptions] = None) -> tuple:
+def generate(model_name: str, prompt: str, provider=None, options: Optional[CallOptions] = None) -> ModelResponse:
     """
-    Invoke LLM with prompt and return (response text, complete, incomplete_reason).
+    Invoke LLM with prompt and return a ModelResponse: text, whether the response is
+    complete (and why not), normalized token usage, and the provider's raw usage/timings.
 
     For Ollama models the per-model timeout from models.json is used (default 600s)
     unless overridden by options.timeout. OpenAI and Anthropic providers use their
@@ -368,7 +472,7 @@ def generate(model_name: str, prompt: str, provider=None, options: Optional[Call
     try:
         logger.info(f"Invoking model {model_name}...")
         response = _invoke(provider, model_name, prompt, CallOptions(timeout, options.temperature))
-        logger.info(f"Model response received ({len(response[0])} characters)")
+        logger.info(f"Model response received ({len(response.text)} characters, usage {response.usage.to_dict()})")
         return response
     except KeyboardInterrupt:
         logger.warning("Generation interrupted by user")

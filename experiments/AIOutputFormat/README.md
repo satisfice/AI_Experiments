@@ -225,7 +225,7 @@ Parse all generated output files and create results.json containing items extrac
 python summarize.py [OPTIONS]
 ```
 
-summarize.py works on one **target folder**, `results/` unless `-t` names another. It reads the output files there (and their `meta/` sidecars) and writes `results.json`, `quality.json` (when there are quality issues), `unique_items.txt` and `unique_source_items.txt` to the same folder. To summarize a chosen subset without touching `results/`, copy those output files (with their `meta/*.meta.json` files, if you want the incomplete-response flags) into a folder of their own and pass it with `-t`.
+summarize.py works on one **target folder**, `results/` unless `-t` names another. It reads the output files there (and their `meta/` sidecars, whose fields other than `attempts` are copied into each trial's metadata; see "Meta sidecars" under Output Files) and writes `results.json`, `quality.json` (when there are quality issues), `unique_items.txt` and `unique_source_items.txt` to the same folder. To summarize a chosen subset without touching `results/`, copy those output files (with their `meta/*.meta.json` files, if you want the incomplete-response flags) into a folder of their own and pass it with `-t`.
 
 **Parameters:**
 
@@ -441,6 +441,37 @@ Example:
 20260216175230-animals5-animals-fs-gpt4-t10-01.json
 20260216175231-animals5-animals-fh-llama-txx-02.txt
 ```
+
+### Meta sidecars: token usage and timing
+
+Each output file has a sidecar, `results/meta/<output file stem>.meta.json`, written at the moment of the call. It is the only record of the measurements below, so keep it with its output file. Outputs from before 2026-11-09 have only the first four fields.
+
+| Field | Meaning |
+|---|---|
+| `responseComplete`, `incompleteReason` | Whether the model finished, and why not (`length`, `max_tokens`, `refusal`, ...) |
+| `maxOutputTokens` | The output-token cap sent |
+| `effort` | The thinking effort sent (Claude models with `effort` in models.json only) |
+| `usage` | Tokens for the trial, normalized across providers and summed over all attempts: `inputTokens` (the whole prompt, cached or not), `outputTokens` (everything generated, reasoning included; what is billed), `reasoningTokens` (the reasoning part, where reported), `cachedInputTokens` (the part of the prompt read from a cache, where reported), `totalTokens`, and `outputChars` (length of the saved text) |
+| `timing` | `startedAt` and `finishedAt` (local time with UTC offset), `wallSeconds` (from the start of the first attempt to the end of the last, retries and the model reinitialization between them included), `attemptCount`, and the provider's server-side timings for the final attempt: `serverSeconds`, `loadSeconds` (model load), `promptEvalSeconds`, `evalSeconds` |
+| `attempts` | One record per attempt: `outcome` (`ok`, `timeout`, `error`), `startedAt`, `wallSeconds`, normalized `usage`, and the provider's own figures unchanged (`providerUsage`, `providerTiming`) |
+
+Fields a provider does not report are `null`:
+
+| | Ollama | OpenAI | Anthropic |
+|---|---|---|---|
+| `inputTokens` | `prompt_eval_count` | `prompt_tokens` | `input_tokens` + cache reads + cache writes |
+| `outputTokens` | `eval_count` | `completion_tokens` | `output_tokens` |
+| `reasoningTokens` | null (not reported apart) | `completion_tokens_details.reasoning_tokens` | `output_tokens_details.thinking_tokens` |
+| `cachedInputTokens` | null | `prompt_tokens_details.cached_tokens` | `cache_read_input_tokens` |
+| server timings | from Ollama's durations | null | null |
+
+Notes:
+- **Token counts:** each provider counts with its own tokenizer, so counts measure spend but do not compare text length across model families; use `outputChars` for that.
+- **Timed-out attempts:** these report no tokens, so they add only time to the trial.
+- **First trial after a model load:** on Ollama, `loadSeconds` makes up most of the time (about 9.5 of 9.9 seconds for a short llama3.1:8b reply). Leave it out when comparing generation speed.
+- **Cloud models:** `wallSeconds` includes network delay and queueing.
+
+`summarize.py` copies every sidecar field except `attempts` into each trial's metadata in `results.json`.
 
 ### Experiment logs
 
