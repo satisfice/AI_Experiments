@@ -219,13 +219,22 @@ Exit code 0 if Ollama is running (or was started), 1 otherwise.
 
 ### summarize.py
 
-Parse all generated output files and create results.json containing items extracted from each file.
+Parse all generated output files and create a results file (`<experiment>_<YYYYMMDDHHMMSS>_results.json`) containing items extracted from each file.
 
 ```bash
 python summarize.py [OPTIONS]
 ```
 
-summarize.py works on one **target folder**, `results/` unless `-t` names another. It reads the output files there (and their `meta/` sidecars, whose fields other than `attempts` are copied into each trial's metadata; see "Meta sidecars" under Output Files) and writes `results.json`, `quality.json` (when there are quality issues), `unique_items.txt` and `unique_source_items.txt` to the same folder. To summarize a chosen subset without touching `results/`, copy those output files (with their `meta/*.meta.json` files, if you want the incomplete-response flags) into a folder of their own and pass it with `-t`.
+summarize.py works on one **target folder**, `results/` unless `-t` names another. It reads the output files there (and their `meta/` sidecars, whose fields other than `attempts` are copied into each trial's metadata; see "Meta sidecars" under Output Files) and writes its summary files to the same folder.
+
+**Summary file names.** Every file from one run shares a prefix: `<experiment>_<YYYYMMDDHHMMSS>` when all the summarized trials belong to one experiment (e.g. with `-e`, or a folder holding one experiment), otherwise `all_<YYYYMMDDHHMMSS>`. The stamp is when summarize.py ran, so earlier runs are never overwritten:
+
+- `<prefix>_results.json`
+- `<prefix>_quality.json` (when there are quality issues)
+- `<prefix>_unique_items.txt`
+- `<prefix>_unique_source_items.txt`
+
+For example, `animals_2611_20261109181500_results.json`. Summary files from before 2026-11-09 (plain `results.json`, `quality.json`, ...) are left as they are and can still be read. To summarize a chosen subset without touching `results/`, copy those output files (with their `meta/*.meta.json` files, if you want the incomplete-response flags) into a folder of their own and pass it with `-t`.
 
 **Parameters:**
 
@@ -251,14 +260,14 @@ Consolidate all files with analysis:
 python summarize.py -a
 ```
 
-Summarize the files in another folder, writing results.json etc. there:
+Summarize the files in another folder, writing the summary files there:
 ```bash
 python summarize.py -t subsets/animals_2611_t08 --no-prompt
 ```
 
 **Recovered failure patterns (quality issues):**
 
-Some outputs are malformed or cut off. summarize.py recovers what items it can and records each pattern as a quality issue in the file's `formatIssues` and in `quality.json` (shown in the report's quality section). Recovered items are kept, so item counts for such files include repeats.
+Some outputs are malformed or cut off. summarize.py recovers what items it can and records each pattern as a quality issue in the file's `formatIssues` and in the `_quality.json` file (shown in the report's quality section). Recovered items are kept, so item counts for such files include repeats.
 
 | Quality issue | Pattern | What summarize.py does |
 |---|---|---|
@@ -298,25 +307,27 @@ No command-line parameters. The interactive menu lets you:
 
 ### generate_report.py
 
-Generate an interactive HTML report with visualizations from results.json.
+Generate an interactive HTML report with visualizations from a summarize.py results file.
 
 ```bash
-python generate_report.py -i <results.json> -o <report.html>
+python generate_report.py -i <prefix_results.json> -o <report.html>
 ```
+
+Without `-i`, the input is the **newest** `*_results.json` in the target folder (by the stamp in its name), or the newest `<experiment>_*_results.json` with `--experiment`; the file chosen is printed. If there is none, a legacy `results.json` is used, and failing that the program exits with an error naming the folder. The quality data comes from the matching `<prefix>_quality.json`, and the report is named after the input: `animals_2611_20261109181500_results.json` gives `animals_2611_20261109181500_report.html`.
 
 **Parameters:**
 
-- `--experiment TEXT`: Filter to one experiment name (optional). Output: `TARGET/report_{experiment}.html`
-- `-t, --target DIRECTORY`: Folder holding summarize.py's output (`results.json`, `quality.json`); the report is written there too (default `results`). Use the same folder as `summarize.py -t`.
-- `-i, --input`: Path to results.json file (default: TARGET/results.json); overrides `-t` for the input. `quality.json` is read from the same folder as this file.
-- `-o, --output`: Output HTML report path (default: TARGET/report.html, or TARGET/report_{experiment}.html if --experiment is set); overrides `-t` for the output
+- `--experiment TEXT`: Report on one experiment: read its newest `<experiment>_<stamp>_results.json` and keep only its trials (optional). With a legacy `results.json` the output is `report_{experiment}.html`.
+- `-t, --target DIRECTORY`: Folder holding summarize.py's output (`*_results.json`, `*_quality.json`); the report is written there too (default `results`). Use the same folder as `summarize.py -t`.
+- `-i, --input`: Path to a results file (default: the newest one in TARGET, as above); overrides `-t` for the input. The quality file is the one with the same prefix in the same folder (`quality.json` for a legacy `results.json`).
+- `-o, --output`: Output HTML report path (default: named after the input, in its folder); overrides `-t` for the output
 - `-h, --help`: Show the options and exit
 
 **Viewing the report:**
 
 Open the generated HTML file in a browser. For side-by-side comparison with independent filters, append `?cols=2` to the URL:
 ```
-results/report.html?cols=2
+results/animals_2611_20261109181500_report.html?cols=2
 ```
 
 Each plot container's header shows, for its combination: the trial count, then the Min, Max, Mean and StDev of items per trial, then the Total and Unique item counts. StDev is the sample standard deviation (n-1). With fewer than two trials it reads `n/a`.
@@ -330,7 +341,7 @@ python generate_report.py
 
 Custom output:
 ```bash
-python generate_report.py -i results/results.json -o reports/analysis.html
+python generate_report.py -i results/animals_2611_20261109181500_results.json -o reports/analysis.html
 ```
 
 Report on a folder summarized with `summarize.py -t`:
@@ -351,17 +362,18 @@ Serves a browser front-end at http://localhost:5000 that runs `summarize.py --no
 
 ### results_to_csv.py, results_to_csv_by_format.py, results_to_html.py, results_to_html_by_format.py, results_to_html_by_format_pct.py
 
-Tabulate the items in a results.json: animals as rows, prompts (`*_csv.py`, `results_to_html.py`) or formats (`*_by_format*.py`) as columns. Each writes its file (`animals_by_prompt.csv`, `animals_by_format.csv`, `animals_by_prompt.html`, `animals_by_format.html`, `animals_by_format_pct.html`) next to the results.json it read.
+Tabulate the items in a summarize.py results file: animals as rows, prompts (`*_csv.py`, `results_to_html.py`) or formats (`*_by_format*.py`) as columns. Each writes its file (`animals_by_prompt.csv`, `animals_by_format.csv`, `animals_by_prompt.html`, `animals_by_format.html`, `animals_by_format_pct.html`) next to the results file it read. These names are fixed, so a later run overwrites them.
 
 ```bash
-python results_to_html.py -t results
-python results_to_csv.py path/to/results.json
+python results_to_html.py -t results -e animals_2611
+python results_to_csv.py path/to/animals_2611_20261109181500_results.json
 ```
 
 **Parameters (all five):**
 
-- `RESULTS_FILE` (optional): Path to results.json (default: `results.json` in the current folder)
-- `-t, --target DIRECTORY`: Use `DIRECTORY/results.json` (the folder `summarize.py -t` wrote to). Cannot be combined with `RESULTS_FILE`.
+- `RESULTS_FILE` (optional): Path to a results file. Without it, the newest `*_results.json` in the folder (`-t`, or the current folder) is used, else a legacy `results.json`; the file chosen is printed.
+- `-t, --target DIRECTORY`: Look in `DIRECTORY` (the folder `summarize.py -t` wrote to). Cannot be combined with `RESULTS_FILE`.
+- `-e, --experiment NAME`: Use the newest `NAME_<stamp>_results.json`. Cannot be combined with `RESULTS_FILE`.
 - `-h, --help`: Show the options and exit
 
 ### format_runner.py
@@ -471,7 +483,7 @@ Notes:
 - **First trial after a model load:** on Ollama, `loadSeconds` makes up most of the time (about 9.5 of 9.9 seconds for a short llama3.1:8b reply). Leave it out when comparing generation speed.
 - **Cloud models:** `wallSeconds` includes network delay and queueing.
 
-`summarize.py` copies every sidecar field except `attempts` into each trial's metadata in `results.json`.
+`summarize.py` copies every sidecar field except `attempts` into each trial's metadata in its `_results.json` file.
 
 ### Experiment logs
 
@@ -491,7 +503,7 @@ Logs written before 2026-11-05 describe only the **last** temperature/prompt com
    ```bash
    python summarize.py -a
    ```
-4. Generate HTML report from results.json:
+4. Generate HTML report from the newest results file:
    ```bash
    python generate_report.py
    ```
@@ -518,10 +530,11 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 
 - `experiment.py`: CLI entry point for batch LLM generation using Click; runs the model → experiment → temperature → prompt file → format → iteration loops
 - `experiment_prompts.py`: Interactive input for `experiment.py` (prompts for missing parameters with the previous run's values as Option 0, yes/no confirmations, model access report)
-- `experiment_files.py`: Output filename construction, resume scanning of `results/`, the list of output series a run produces, and saving/loading `.experiment_last_run.json` (saved at run start, marked completed at the end)
+- `experiment_files.py`: Output filename construction, meta sidecar writing (usage and timing), resume scanning of `results/`, the list of output series a run produces, and saving/loading `.experiment_last_run.json` (saved at run start, marked completed at the end)
 - `run_manifest.py`: Run manifest (`runs/<start>.manifest.json`, one item per output), the per-output progress log (`runs/<start>.progress.log`), and the status of the most recent run (done/missing outputs) used by the web front-end and the CLI
 - `experiment_server.py` + `experiment_frontend.html`: Flask web front-end that builds and runs `experiment.py` commands and streams their output
 - `summarize.py`: Parser for output files, consolidates results into JSON with quality analysis
+- `file_io.py`: Writes summarize.py's summary files, and names and finds them (`<experiment|all>_<stamp>_` prefix, newest-file lookup used by `generate_report.py` and the `results_to_*.py` scripts)
 - `process_single_file.py`: Orchestrates single-file parsing (format detection, per-format parser dispatch via `PARSERS`, item cleanup/quality pipeline, filename metadata extraction)
 - `format_detection.py`: Detects a file's intended format from its extension and validates/detects its actual content style
 - `json_parser.py`, `csv_parser.py`, `yaml_parser.py`, `html_parser.py`, `text_parser.py`, `markdown_parser.py`: Format-specific item extraction, one module per output format
@@ -531,7 +544,7 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 - `generate_report.py`: Generates interactive HTML reports using Plotly with dual-column comparison mode
 - `color_picker.py`: Interactive terminal tool for assigning and randomizing model colors in `models.json`
 - `ollama_service.py`: Detects whether the local Ollama server is up and starts `ollama serve` (detached) if not
-- `providers.py`: Direct API providers for Ollama (HTTP), OpenAI (SDK), and Anthropic (SDK)
+- `providers.py`: Direct API providers for Ollama (HTTP), OpenAI (SDK), and Anthropic (SDK); each call returns a `ModelResponse` with token usage normalized across providers plus the raw provider figures
 - `config.py`: Configuration loading from `models.json` and `formats.json`, shared utilities
 - `utils.py`: Shared utility functions (error formatting, stderr output)
 - `check_for_models.py`: Ollama connection checker and model tester

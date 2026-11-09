@@ -20,12 +20,13 @@ from process_single_file import (
 from parsing_common import strip_unbalanced_codefence
 from data_models import Trial, QualityContext, AggregationState, TrialKey
 from cli_helpers import matches_model_pattern
+from file_io import is_summary_file
 
 # Result files are read from options.target_dir (results/ unless summarize.py -t is given);
 # each file's sidecar is <that folder>/meta/<file stem>.meta.json.
 META_SUBDIR = "meta"
 SKIP_EXTENSIONS = {".xlsx", ".log"}
-SKIP_PATTERNS = {"results.json", "quality.json", "unique_items.txt", "unique_source_items.txt", "spreadsheet.csv"}
+SKIP_PATTERNS = {"spreadsheet.csv"}  # besides summary files (file_io.is_summary_file)
 
 
 def _matches_format_type(ext, format_type):
@@ -39,13 +40,15 @@ def _matches_format_type(ext, format_type):
     return False
 
 
+def _is_output_file_name(name):
+    """True for a model output file name: not a summary or other skipped file, and in the
+    standard TIMESTAMP-EXPERIMENT-... form."""
+    return name not in SKIP_PATTERNS and not is_summary_file(name) and is_standard_filename(name)
+
+
 def _should_attempt_result_file(file_path, filename_filter, format_type):
     """Pre-filter for result-file scan: return lowercase extension or None if should skip."""
-    if not file_path.is_file():
-        return None
-    if file_path.name in SKIP_PATTERNS:
-        return None
-    if not is_standard_filename(file_path.name):
+    if not file_path.is_file() or not _is_output_file_name(file_path.name):
         return None
     if filename_filter and filename_filter not in file_path.name:
         return None

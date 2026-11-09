@@ -192,6 +192,7 @@ class ReportOptions:
     analysis: bool
     verbose: bool
     target_dir: Path = DEFAULT_TARGET_DIR   # folder the summary files are written to
+    prefix: str = ""                        # summary file prefix <experiment|all>_<YYYYMMDDHHMMSS> (file_io.summary_prefix)
 
 
 @dataclass

@@ -27,7 +27,8 @@ from reporting import (
 )
 from file_io import (
     write_results_and_quality_json, print_skip_summary,
-    write_unique_items_file, write_unique_source_items_file
+    write_unique_items_file, write_unique_source_items_file,
+    experiments_in, summary_prefix, summary_path, UNIQUE_ITEMS_FILENAME, UNIQUE_SOURCE_ITEMS_FILENAME
 )
 from trial_loading import (
     create_trial_from_file, collect_trials, process_trial_set
@@ -402,8 +403,8 @@ def _create_aggregation_state(consolidated, quality_issues_output, quality_issue
 def summarize_results(options):
     """
     Read all result files in options.target_dir by type, parse items, and summarize into a
-    single JSON (results.json) plus quality.json and the unique-items files, written to the
-    same folder.
+    single JSON (<prefix>_results.json) plus <prefix>_quality.json and the unique-items files, written to the
+    same folder. <prefix> is <experiment>_<YYYYMMDDHHMMSS>, or all_<YYYYMMDDHHMMSS> (file_io.summary_prefix).
     Structure: {filetype: [{filename: str, items: [...]}, ...], ...}
 
     Args:
@@ -444,7 +445,7 @@ def summarize_results(options):
         format_consistency=format_consistency
     )
     report_options = ReportOptions(file_count=file_count, analysis=options.analysis, verbose=options.verbose,
-                                   target_dir=target_dir)
+                                   target_dir=target_dir, prefix=summary_prefix(experiments_in(state.consolidated)))
     return _write_results_and_reports(state, quality_results, report_options)
 
 
@@ -498,8 +499,11 @@ def _write_results_and_reports(state, quality_results, options):
             except Exception as report_err:
                 click.echo(f"Warning: Could not generate full analysis report ({report_err})")
 
-        write_unique_items_file(consolidated_dict, options.target_dir, options.verbose)
-        write_unique_source_items_file(state.source_items, options.target_dir, options.verbose)
+        folder, prefix = options.target_dir, options.prefix
+        write_unique_items_file(consolidated_dict, summary_path(folder, prefix, UNIQUE_ITEMS_FILENAME), options.verbose)
+        write_unique_source_items_file(state.source_items, summary_path(folder, prefix, UNIQUE_SOURCE_ITEMS_FILENAME),
+                                       options.verbose)
+        click.echo(f"Summary files: {prefix}_* in {folder}")
 
         return True
 
@@ -588,8 +592,9 @@ def _run_interactive_mode(target_dir):
               help='Show detailed summary output')
 @click.option('-t', '--target', type=click.Path(file_okay=False, path_type=Path),
               default=DEFAULT_TARGET_DIR, show_default=True,
-              help='Folder to read result files (and their meta/ sidecars) from, and to write results.json, '
-                   'quality.json, unique_items.txt and unique_source_items.txt to')
+              help='Folder to read result files (and their meta/ sidecars) from, and to write the summary files to: '
+                   '<experiment>_<YYYYMMDDHHMMSS>_results.json (all_... for several experiments), _quality.json, '
+                   '_unique_items.txt and _unique_source_items.txt')
 def main(filter, experiment, exclude_model, model, format_type, timestamp, temperature, max_item_length, analysis,
          no_prompt, verbose, target):
     """Summarize result files into a single JSON by type and parsed items."""

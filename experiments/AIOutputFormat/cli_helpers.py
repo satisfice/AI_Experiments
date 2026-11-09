@@ -11,12 +11,13 @@ from typing import List, Tuple, Set, Optional
 from fnmatch import fnmatch
 
 from process_single_file import parse_filename_metadata, is_standard_filename
+from file_io import find_results_file, is_summary_file
 
 # Default results directory; can be overridden for testing or alternate paths
 DEFAULT_RESULTS_DIR = Path("results")
 
-# Skip patterns when scanning for metadata
-SKIP_PATTERNS = {"results.json", "quality.json", "unique_items.txt", "unique_source_items.txt", "spreadsheet.csv"}
+# Skip patterns when scanning for metadata (summary files are skipped via file_io.is_summary_file)
+SKIP_PATTERNS = {"spreadsheet.csv"}
 
 
 @dataclass
@@ -92,7 +93,7 @@ def should_collect_from_file(file_path: Path) -> bool:
     """Check if file should be processed for metadata value collection."""
     if not file_path.is_file():
         return False
-    if file_path.name in SKIP_PATTERNS:
+    if file_path.name in SKIP_PATTERNS or is_summary_file(file_path.name):
         return False
     if not is_standard_filename(file_path.name):
         return False
@@ -175,27 +176,47 @@ def results_json_from_args(description: str) -> str:
     """
     Command-line handling shared by the results_to_*.py scripts.
 
-    Accepts either a results.json path (positional) or -t/--target FOLDER, meaning
-    FOLDER/results.json (the folder summarize.py -t wrote to). With neither, the
-    path is results.json in the current folder, as before -t existed. Exits with a
-    usage error naming the file if it does not exist. -h/--help is provided.
+    Accepts either a results file path (positional) or a folder to look in: -t/--target
+    FOLDER (the folder summarize.py -t wrote to; default the current folder), optionally
+    with -e/--experiment NAME. In a folder, the newest <experiment>_<stamp>_results.json
+    is used (for NAME if given), falling back to a legacy results.json; the chosen file is
+    printed. Exits with a usage error naming the file or folder if nothing is found.
+    -h/--help is provided.
 
-    Returns the results.json path; each script writes its output next to it.
+    Returns the results file path; each script writes its output next to it.
     """
     parser = _results_args_parser(description)
     args = parser.parse_args()
-    results_file = str(Path(args.target) / "results.json") if args.target else args.results_file
-    if not Path(results_file).is_file():
+    if args.results_file:
+        if args.experiment:
+            parser.error("-e/--experiment selects a file in a folder; it cannot be combined with RESULTS_FILE")
+        results_file = Path(args.results_file)
+    else:
+        results_file = _find_in_folder(parser, Path(args.target or "."), args.experiment)
+    if not results_file.is_file():
         parser.error(f"results file not found: {results_file}")
+    return str(results_file)
+
+
+def _find_in_folder(parser: argparse.ArgumentParser, folder: Path, experiment: Optional[str]) -> Path:
+    """The newest results file in folder (for experiment if given), announced; usage error if none."""
+    results_file = find_results_file(folder, experiment)
+    if results_file is None:
+        wanted = f"{experiment}_*_results.json" if experiment else "*_results.json or results.json"
+        parser.error(f"no results file ({wanted}) found in {folder}")
+    print(f"Using results file: {results_file}")
     return results_file
 
 
 def _results_args_parser(description: str) -> argparse.ArgumentParser:
-    """Argument parser for results_json_from_args: RESULTS_FILE or -t/--target (not both)."""
+    """Argument parser for results_json_from_args: RESULTS_FILE or -t/--target (not both), and -e."""
     parser = argparse.ArgumentParser(description=description)
     choice = parser.add_mutually_exclusive_group()
-    choice.add_argument("results_file", nargs="?", default="results.json",
-                        help="path to results.json (default: results.json in the current folder)")
+    choice.add_argument("results_file", nargs="?", default=None,
+                        help="path to a results file (default: the newest *_results.json in the current folder, "
+                             "else results.json)")
     choice.add_argument("-t", "--target",
-                        help="folder holding summarize.py's results.json (e.g. results); output is written there")
+                        help="folder holding summarize.py's results files (e.g. results); output is written there")
+    parser.add_argument("-e", "--experiment",
+                        help="use the newest results file for this experiment (<experiment>_<stamp>_results.json)")
     return parser

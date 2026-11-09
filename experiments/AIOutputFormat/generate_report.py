@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 import plotly.graph_objects as go
 from config import abbreviate_model_name, get_model_color, model_supports_temperature, get_format_instruction
 from data_models import TrialKey, DEFAULT_TARGET_DIR
+from file_io import RESULTS_FILENAME, QUALITY_FILENAME, companion_path, find_results_file
 from utils import format_error, print_error, detect_preamble_leak
 
 # Color palette for formats (normalized to lowercase for matching)
@@ -1762,25 +1763,38 @@ def generate_html_report_with_filters(items_by_format_model, all_items_sorted, f
         f.write(html_content)
 
 
+REPORT_FILENAME = 'report.html'
+
+
+def _default_report_path(input_path, experiment):
+    """Report named after its results file (..._results.json -> ..._report.html). For a
+    legacy results.json: report.html, or report_{experiment}.html with --experiment."""
+    if input_path.name == RESULTS_FILENAME and experiment:
+        return input_path.with_name(f'report_{experiment}.html')
+    return companion_path(input_path, REPORT_FILENAME)
+
+
 def _resolve_paths(experiment, input, output, target):
-    """Resolve the effective input/output paths for the CLI. Defaults are
-    target/results.json and target/report.html (or target/report_{experiment}.html);
-    an explicit -i/--input or -o/--output overrides the corresponding default."""
-    target = Path(target)
+    """Resolve the effective input/output paths for the CLI. The default input is the
+    newest <experiment>_<stamp>_results.json in target (for --experiment if given), else a
+    legacy target/results.json; None if neither exists. The default output is named after
+    the input (see _default_report_path). -i/--input and -o/--output override."""
     if input is None:
-        input = target / 'results.json'
-    if output is None:
-        output = target / (f'report_{experiment}.html' if experiment else 'report.html')
-    return Path(input), Path(output)
+        input = find_results_file(Path(target), experiment)
+        if input is None:
+            return None, None
+        click.echo(f"Using newest results file: {input}")
+    input = Path(input)
+    return input, Path(output) if output else _default_report_path(input, experiment)
 
 
 def _load_quality_data(input_path):
-    """Load quality.json alongside results.json, if it exists."""
-    quality_path = input_path.parent / 'quality.json'
+    """Load the quality file from the same summarize run as input_path, if it exists."""
+    quality_path = companion_path(input_path, QUALITY_FILENAME)
     if not quality_path.exists():
-        click.echo("Quality data not found (run summarize --analysis to generate)")
+        click.echo(f"Quality data not found: {quality_path} (run summarize --analysis to generate)")
         return {}
-    click.echo("Loading quality data...")
+    click.echo(f"Loading quality data from {quality_path}...")
     return load_results_json(quality_path)
 
 
@@ -1839,17 +1853,21 @@ def _load_prompt_texts(script_dir, prompts):
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
 @click.option('--experiment', type=str, default=None,
-              help='Experiment name to filter (optional). Output: TARGET/report_{experiment}.html')
+              help='Experiment to report on: reads its newest <experiment>_<stamp>_results.json and keeps only its trials')
 @click.option('-t', '--target', type=click.Path(file_okay=False, path_type=Path),
               default=DEFAULT_TARGET_DIR, show_default=True,
-              help='Folder holding summarize.py output (results.json, quality.json); the report is written there too')
+              help='Folder holding summarize.py output (*_results.json, *_quality.json); the report is written there too')
 @click.option('-i', '--input', type=str, default=None,
-              help='Override input file path (default: TARGET/results.json)')
+              help='Override input file path (default: newest *_results.json in TARGET, else TARGET/results.json)')
 @click.option('-o', '--output', type=str, default=None,
-              help='Override output file path (default: TARGET/report.html or TARGET/report_{experiment}.html if --experiment is set)')
+              help='Override output file path (default: the results file name with _report.html for _results.json)')
 def main(experiment, target, input, output):
     """Generate HTML report with bar charts from experiment results"""
     input_path, output_path = _resolve_paths(experiment, input, output, target)
+    if input_path is None:
+        wanted = f"{experiment}_*_results.json" if experiment else "*_results.json or results.json"
+        click.echo(format_error("generate_report", f"No results file ({wanted}) found in {target}"), err=True)
+        sys.exit(1)
 
     if not input_path.exists():
         click.echo(format_error("generate_report", f"Input file not found: {input_path}"), err=True)

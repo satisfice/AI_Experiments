@@ -1,20 +1,78 @@
 #!/usr/bin/env python3
 """File I/O operations: reading, writing, and managing result files.
 
-Handles JSON output, unique items files, and skip summaries."""
+Handles JSON output, unique items files, skip summaries, and the naming and lookup of
+summary files.
+
+Each summarize.py run writes its summary files with one shared prefix,
+<experiment>_<YYYYMMDDHHMMSS>_ (or all_<YYYYMMDDHHMMSS>_ when the trials span several
+experiments), e.g. animals_2611_20261109181500_results.json and ..._quality.json.
+Files from before this naming (plain results.json, quality.json, ...) are still read."""
 
 import json
+import re
 import click
+from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Set
+from typing import Dict, Iterable, List, Optional, Set
 
 from process_single_file import extract_first_alpha_string
 
-# Summary file names, written to the target folder (results/ unless summarize.py -t is given)
+# Summary file kinds, written to the target folder (results/ unless summarize.py -t is given)
+# as <prefix>_<kind>; see summary_prefix(). The bare names are the pre-prefix (legacy) files.
 RESULTS_FILENAME = "results.json"
 QUALITY_FILENAME = "quality.json"
 UNIQUE_ITEMS_FILENAME = "unique_items.txt"
 UNIQUE_SOURCE_ITEMS_FILENAME = "unique_source_items.txt"
+SUMMARY_KINDS = (RESULTS_FILENAME, QUALITY_FILENAME, UNIQUE_ITEMS_FILENAME, UNIQUE_SOURCE_ITEMS_FILENAME)
+ALL_EXPERIMENTS = "all"  # prefix name when the summarized trials span several experiments
+STAMPED_RESULTS_RE = re.compile(r"^(?P<experiment>.+)_(?P<stamp>\d{14})_results\.json$")
+
+
+def experiments_in(consolidated_dict: Dict) -> Set[str]:
+    """The experiment names of all entries in a consolidated results dict."""
+    return {entry.get("metadata", {}).get("experiment", "unknown")
+            for entries in consolidated_dict.values() for entry in entries}
+
+
+def summary_prefix(experiments: Iterable[str], stamp: Optional[str] = None) -> str:
+    """<experiment>_<stamp> for a single experiment, all_<stamp> otherwise. stamp defaults
+    to now as YYYYMMDDHHMMSS (the output-file timestamp form)."""
+    names = set(experiments)
+    name = next(iter(names)) if len(names) == 1 else ALL_EXPERIMENTS
+    return f"{name}_{stamp or datetime.now().strftime('%Y%m%d%H%M%S')}"
+
+
+def summary_path(folder: Path, prefix: str, kind: str) -> Path:
+    """folder/<prefix>_<kind>, e.g. results/animals_2611_20261109181500_quality.json."""
+    return folder / f"{prefix}_{kind}"
+
+
+def companion_path(results_path: Path, kind: str) -> Path:
+    """The file of another kind from the same summarize run as results_path
+    (..._results.json -> ..._quality.json; legacy results.json -> quality.json)."""
+    prefix = results_path.name[:-len(RESULTS_FILENAME)]
+    return results_path.with_name(prefix + kind)
+
+
+def is_summary_file(name: str) -> bool:
+    """True for a summary file name, prefixed or legacy (never a model output file)."""
+    return any(name == kind or name.endswith("_" + kind) for kind in SUMMARY_KINDS)
+
+
+def find_results_file(folder: Path, experiment: Optional[str] = None) -> Optional[Path]:
+    """The newest (by stamp) prefixed results file in folder, for experiment if given (an
+    all_ file counts only when no experiment is given); else the legacy results.json if
+    present; else None."""
+    matches = []
+    for path in Path(folder).glob("*_" + RESULTS_FILENAME):
+        match = STAMPED_RESULTS_RE.match(path.name)
+        if match and experiment in (None, match["experiment"]):
+            matches.append((match["stamp"], path.name, path))
+    if matches:
+        return max(matches)[2]
+    legacy = Path(folder) / RESULTS_FILENAME
+    return legacy if legacy.is_file() else None
 
 
 def _write_json(data: Dict, path: Path) -> None:
@@ -35,13 +93,15 @@ def _print_consolidation_stats(consolidated_dict: Dict) -> None:
 
 
 def write_results_and_quality_json(consolidated_dict: Dict, quality_issues_dict: Dict, options) -> None:
-    """Write results.json (always) and quality.json (if any issues exist) to options.target_dir.
+    """Write <prefix>_results.json (always) and <prefix>_quality.json (if any issues exist)
+    to options.target_dir.
 
-    options is a data_models.ReportOptions (file_count, verbose, target_dir).
+    options is a data_models.ReportOptions (file_count, verbose, target_dir, prefix).
     Prints summary stats if options.verbose is set."""
-    results_file = options.target_dir / RESULTS_FILENAME
-    quality_file = options.target_dir / QUALITY_FILENAME
+    results_file = summary_path(options.target_dir, options.prefix, RESULTS_FILENAME)
+    quality_file = summary_path(options.target_dir, options.prefix, QUALITY_FILENAME)
     _write_json(consolidated_dict, results_file)
+    click.echo(f"Wrote {results_file}")
     if options.verbose:
         click.echo(f"\nConsolidated {options.file_count} files into {results_file}")
         click.echo(f"File types: {', '.join(sorted(consolidated_dict))}")
@@ -84,22 +144,21 @@ def write_items_to_file(sorted_items: List[str], file_path: Path) -> None:
             f.write(item + '\n')
 
 
-def write_unique_items_file(consolidated_dict: Dict, target_dir: Path, verbose: bool) -> None:
-    """Write target_dir/unique_items.txt: all non-empty items across entries,
-    deduplicated and sorted."""
+def write_unique_items_file(consolidated_dict: Dict, unique_items_file: Path, verbose: bool) -> None:
+    """Write unique_items_file (<prefix>_unique_items.txt): all non-empty items across
+    entries, deduplicated and sorted."""
     unique_set = collect_unique_items_from_consolidated(consolidated_dict)
     sorted_items = sorted(unique_set)
-    unique_items_file = target_dir / UNIQUE_ITEMS_FILENAME
     write_items_to_file(sorted_items, unique_items_file)
     if verbose:
         click.echo(f"Wrote {len(sorted_items)} unique items to {unique_items_file}")
 
 
-def write_unique_source_items_file(source_items: Set[str], target_dir: Path, verbose: bool) -> None:
-    """Write raw parsed source items (before processing) to target_dir/unique_source_items.txt,
-    sorted by first alphabetical string (case-insensitive), preserving original case."""
+def write_unique_source_items_file(source_items: Set[str], source_items_file: Path, verbose: bool) -> None:
+    """Write raw parsed source items (before processing) to source_items_file
+    (<prefix>_unique_source_items.txt), sorted by first alphabetical string
+    (case-insensitive), preserving original case."""
     sorted_source_items = sorted(source_items, key=extract_first_alpha_string)
-    source_items_file = target_dir / UNIQUE_SOURCE_ITEMS_FILENAME
     write_items_to_file(sorted_source_items, source_items_file)
     if verbose:
         click.echo(f"Wrote {len(sorted_source_items)} unique source items to {source_items_file}")
