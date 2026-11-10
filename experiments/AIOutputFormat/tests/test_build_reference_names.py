@@ -6,6 +6,8 @@ Run (from experiments/AIOutputFormat):
     python -m unittest tests.test_build_reference_names -v
 """
 
+import contextlib
+import io
 import sys
 import unittest
 from pathlib import Path
@@ -81,7 +83,7 @@ class ParseArgsTests(unittest.TestCase):
         self.assertEqual(brn.parse_args([]).source_list, ["gbif", "ncbi", "itis"])
 
     def test_unknown_source_rejected(self):
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             brn.parse_args(["--sources", "gbif,wikipedia"])
 
 

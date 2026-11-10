@@ -17,7 +17,13 @@ _HTML_TAG_DISPLAY = {
     'article': 'Article', 'section': 'Section', 'br': 'BR',
     'b': 'Bold', 'i': 'Italic', 'strong': 'Strong', 'em': 'Emphasis', 'u': 'Underline',
     'pre': 'Pre',
+    'table': 'Table', 'thead': 'THead', 'tbody': 'TBody', 'tfoot': 'TFoot',
+    'tr': 'TR', 'td': 'TD', 'th': 'TH',
 }
+
+# Table cells: each <td>/<th> is one item (see _try_table_cells).
+_TABLE_CELL_TAGS = frozenset(['td', 'th'])
+_TABLE_TAGS = frozenset(['table', 'thead', 'tbody', 'tfoot', 'tr']) | _TABLE_CELL_TAGS
 
 def _tag_cleanup_name(tag):
     """Return the cleanup key name for a given HTML tag, e.g. 'li' -> 'Extract-From-LI-Tags'."""
@@ -195,7 +201,7 @@ _HTML_NON_STRUCTURAL_TAGS = frozenset([
     'li', 'p', 'span', 'div', 'article', 'section', 'ol', 'ul',
     'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
     'b', 'i', 'strong', 'em', 'u', 's', 'code', 'pre',
-])
+]) | _TABLE_TAGS
 
 
 def _all_tags_in_tree(root):
@@ -359,6 +365,33 @@ def _try_li_primary_path(root, cleanups):
     return items
 
 
+def _iter_table_cells(node):
+    """Depth-first generator of <td>/<th> nodes in document order (cells are not
+    searched further, so a cell's own markup stays part of its text)."""
+    for child in node.children:
+        if not isinstance(child, _HtmlNode):
+            continue
+        if child.tag in _TABLE_CELL_TAGS:
+            yield child
+        else:
+            yield from _iter_table_cells(child)
+
+
+def _try_table_cells(root, cleanups, quality_issues):
+    """Table path: one item per <td>/<th> cell, header cells included (as list
+    titles are elsewhere). Returns items, or None if there are no cells.
+    Without this, table tags were unrecognized and the invalid-tag fallback
+    made one multi-line item per <tr> plus one per cell."""
+    cells = list(_iter_table_cells(root))
+    if not cells:
+        return None
+    items, had_br, _ = _items_from_nodes(cells)
+    cleanups.extend(_path_tag_cleanups(cells, cells[0].tag))
+    if had_br:
+        cleanups.append("Remove-BR-Tags")
+    return items
+
+
 def _try_bare_list_path(root, cleanups, quality_issues):
     """UL/OL with unwrapped text: items directly in the list tag, with no <li>
     children. Returns items if found, else None."""
@@ -468,7 +501,8 @@ def _try_plain_text_fallback(content, cleanups, quality_issues):
 
 def parse_html(content):
     """Parse HTML using a DOM tree. Tries each strategy in turn: codefence fallback,
-    formatting-tag-only quality path, <li> primary path, bare UL/OL text, fallback
+    formatting-tag-only quality path, <li> primary path, bare UL/OL text, table
+    cells (<td>/<th>), fallback
     tags in priority order (<p>/<span>/<div>/<article>/<section>), invalid-tag
     extraction, and finally plain-text. Returns (items, cleanups, quality_issues)."""
     cleanups = []
@@ -487,6 +521,7 @@ def parse_html(content):
         _try_formatting_tag_only,
         _try_li_primary_path,
         _try_bare_list_path,
+        _try_table_cells,
         _try_fallback_tags,
         _try_invalid_tag_fallback,
     ]

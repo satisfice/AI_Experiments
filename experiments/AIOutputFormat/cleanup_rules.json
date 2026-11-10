@@ -252,6 +252,64 @@
       ]
     },
     {
+      "name": "Extract-From-Table-Tags",
+      "description": "Traversed a <table> element while walking the DOM path to table cells. Emitted when items came from <td>/<th> cells inside a <table>.",
+      "function": "parse_html",
+      "subfunctions": [
+        "_path_tag_cleanups"
+      ]
+    },
+    {
+      "name": "Extract-From-THead-Tags",
+      "description": "Traversed a <thead> element while walking the DOM path to table cells. Emitted when items came from <td>/<th> cells inside a <thead>.",
+      "function": "parse_html",
+      "subfunctions": [
+        "_path_tag_cleanups"
+      ]
+    },
+    {
+      "name": "Extract-From-TBody-Tags",
+      "description": "Traversed a <tbody> element while walking the DOM path to table cells. Emitted when items came from <td>/<th> cells inside a <tbody>.",
+      "function": "parse_html",
+      "subfunctions": [
+        "_path_tag_cleanups"
+      ]
+    },
+    {
+      "name": "Extract-From-TFoot-Tags",
+      "description": "Traversed a <tfoot> element while walking the DOM path to table cells. Emitted when items came from <td>/<th> cells inside a <tfoot>.",
+      "function": "parse_html",
+      "subfunctions": [
+        "_path_tag_cleanups"
+      ]
+    },
+    {
+      "name": "Extract-From-TR-Tags",
+      "description": "Traversed a <tr> element while walking the DOM path to table cells. Emitted when items came from <td>/<th> cells inside a <tr>.",
+      "function": "parse_html",
+      "subfunctions": [
+        "_path_tag_cleanups"
+      ]
+    },
+    {
+      "name": "Extract-From-TD-Tags",
+      "description": "Items were extracted from <td> table cells, one item per cell (the model returned a table instead of a list). This is the final tag in the DOM path.",
+      "function": "parse_html",
+      "subfunctions": [
+        "_try_table_cells",
+        "_items_from_nodes"
+      ]
+    },
+    {
+      "name": "Extract-From-TH-Tags",
+      "description": "Items were extracted from table cells and the first cell was a <th> header cell; header cells are kept as items, as list titles are elsewhere. This is the final tag in the DOM path.",
+      "function": "parse_html",
+      "subfunctions": [
+        "_try_table_cells",
+        "_items_from_nodes"
+      ]
+    },
+    {
       "name": "Remove-BR-Tags",
       "description": "<br> tags were used as item separators within a container element. During extraction, each <br> was treated as a newline delimiter to split the container's content into separate items.",
       "function": "parse_html",

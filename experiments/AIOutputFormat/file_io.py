@@ -144,12 +144,19 @@ def write_items_to_file(sorted_items: List[str], file_path: Path) -> None:
             f.write(item + '\n')
 
 
+def escape_line_breaks(item: str) -> str:
+    """Write a line break inside an item as the two characters \\n (and \\r), so that
+    each line of an items file is exactly one item."""
+    return item.replace("\r", "\\r").replace("\n", "\\n")
+
+
 def write_unique_items_file(consolidated_dict: Dict, unique_items_file: Path, verbose: bool) -> None:
     """Write unique_items_file (<prefix>_unique_items.txt): all non-empty items across
-    entries, deduplicated and sorted."""
+    entries, deduplicated and sorted. Line breaks inside an item are escaped
+    (escape_line_breaks) so each line is exactly one item."""
     unique_set = collect_unique_items_from_consolidated(consolidated_dict)
     sorted_items = sorted(unique_set)
-    write_items_to_file(sorted_items, unique_items_file)
+    write_items_to_file([escape_line_breaks(item) for item in sorted_items], unique_items_file)
     if verbose:
         click.echo(f"Wrote {len(sorted_items)} unique items to {unique_items_file}")
 
@@ -157,10 +164,9 @@ def write_unique_items_file(consolidated_dict: Dict, unique_items_file: Path, ve
 def write_unique_source_items_file(source_items: Set[str], source_items_file: Path, verbose: bool) -> None:
     """Write raw parsed source items (before processing) to source_items_file
     (<prefix>_unique_source_items.txt), sorted by first alphabetical string
-    (case-insensitive), preserving original case. Line breaks inside an item are written
-    as the two characters \\n (and \\r) so that each line is exactly one item."""
+    (case-insensitive), preserving original case. Line breaks inside an item are escaped
+    (escape_line_breaks) so that each line is exactly one item."""
     sorted_source_items = sorted(source_items, key=extract_first_alpha_string)
-    write_items_to_file([item.replace("\r", "\\r").replace("\n", "\\n") for item in sorted_source_items],
-                        source_items_file)
+    write_items_to_file([escape_line_breaks(item) for item in sorted_source_items], source_items_file)
     if verbose:
         click.echo(f"Wrote {len(sorted_source_items)} unique source items to {source_items_file}")

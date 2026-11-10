@@ -231,10 +231,12 @@ summarize.py works on one **target folder**, `results/` unless `-t` names anothe
 
 - `<prefix>_results.json`: every trial's metadata and items (after cleanup). Duplicate counts per trial: `duplicatedItems` is how many distinct items occur more than once, and `totalDuplicates` counts every occurrence after an item's first (`cat, cat, cat, dog, dog, eel` gives 2 and 3). These replace the single `duplicates` field (equal to `duplicatedItems`) in results files from before 2026-11-09.
 - `<prefix>_quality.json` (when there are quality issues)
-- `<prefix>_unique_items.txt`: each distinct item after cleanup (lowercased, punctuation, bullets, numbers and quotes stripped), sorted
+- `<prefix>_unique_items.txt`: each distinct item after cleanup (lowercased, punctuation, bullets, numbers and quotes stripped), sorted. Line breaks inside an item are written as `\n`, so each line is one item. Lines end in CRLF on Windows.
 - `<prefix>_unique_source_items.txt`: each distinct item exactly as the parser extracted it, before cleanup (original case and stray characters kept), sorted by its first run of letters ignoring case, so variants of one name sit together. Line breaks inside an item are written as `\n`, so each line is one item. Compare it with `_unique_items.txt` to see what cleanup changed.
 
 `unique_source_items.txt` files written between 2026-08-17 and 2026-11-09 are wrong: a refactoring made them collect the cleaned items, so they hold the same items as `unique_items.txt` in a different order.
+
+HTML outputs formatted as a table give one item per `<td>`/`<th>` cell (cleanups `Extract-From-Table-Tags`, `Extract-From-TR-Tags`, `Extract-From-TD-Tags`). Summaries written before 2026-11-10 treated table tags as invalid HTML. They counted every cell twice: once on its own and once inside a multi-line item for its row, which spilled over several lines of `unique_items.txt`. Six outputs in `results/` were affected. Re-run `summarize.py` to correct their counts.
 
 For example, `animals_2611_20261109181500_results.json`. Summary files from before 2026-11-09 (plain `results.json`, `quality.json`, ...) are left as they are and can still be read. To summarize a chosen subset without touching `results/`, copy those output files (with their `meta/*.meta.json` files, if you want the incomplete-response flags) into a folder of their own and pass it with `-t`.
 
@@ -598,6 +600,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 (PowerShell: `$env:UPDATE_SNAPSHOTS=1; python -m unittest discover -s tests`, then `Remove-Item Env:UPDATE_SNAPSHOTS`.)
 
 `tests/test_build_reference_names.py` holds unit tests for `build_reference_names.py`: name normalisation, the `--species-only` filter, NCBI kingdom lookup and argument checking. They need no network access or archives.
+
+`tests/test_html_tables.py` checks that HTML tables give one item per cell (header cells included, bold inside cells, lists still taking priority) and that `_unique_items.txt` escapes line breaks inside items.
 
 ## Architecture
 
