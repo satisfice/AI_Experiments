@@ -474,8 +474,10 @@ Outputs in `reference/`:
 Example comparisons (Git Bash):
 
 ```bash
-# experiment items not found in the reference list
-comm -23 results/animals_2611_20261109185249_unique_items.txt reference/organism_common_names.txt
+# experiment items not found in the reference list (or use list_unmatched_items.py).
+# _unique_items.txt files have CRLF line endings and the reference list has LF,
+# so strip the CRs or nothing matches.
+comm -23 <(tr -d '\r' < results/animals_2611_20261109185249_unique_items.txt) reference/organism_common_names.txt
 
 # animal-only reference list from the TSV
 zcat reference/organism_common_names.tsv.gz | awk -F'\t' 'NR>1 && $2=="Animalia" {print $1}' | sort -u > animal_names.txt
