@@ -226,3 +226,9 @@
 2026-06-10 05:24:15,305 - providers - ERROR - Error invoking Ollama: TimeoutError: timed out
 2026-06-10 05:24:15,305 - __main__ - ERROR - TIMEOUT: deepseek-r1:8b exceeded 300s on prompt 1, iteration 2, attempt 1/4
 2026-06-10 05:24:15,306 - __main__ - WARNING - Reinitializing deepseek-r1:8b before retry 2/4...
+2026-11-06 18:59:42,899 - providers - ERROR - Error invoking Ollama: TimeoutError: timed out
+2026-11-06 18:59:42,901 - experiment - ERROR - TIMEOUT: llama3.1:8b exceeded 300s on prompt file 1/4, iteration 2, attempt 1/4
+2026-11-06 18:59:42,901 - experiment - WARNING - Reinitializing llama3.1:8b before retry 2/4...
+2026-11-06 19:05:00,323 - providers - ERROR - Error invoking Ollama: TimeoutError: timed out
+2026-11-06 19:05:00,324 - experiment - ERROR - TIMEOUT: llama3.1:8b exceeded 300s on prompt file 1/4, iteration 3, attempt 1/4
+2026-11-06 19:05:00,324 - experiment - WARNING - Reinitializing llama3.1:8b before retry 2/4...

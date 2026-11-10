@@ -1,10 +1,15 @@
 {
   "model": [
-    "llama318b"
+    "sonnet55",
+    "opus55"
   ],
   "format_type": [
     "txt",
+    "txt1",
+    "md",
     "json",
+    "yml",
+    "csv",
     "html"
   ],
   "prompts": [
@@ -18,12 +23,13 @@
   ],
   "iterations": 20,
   "temperatures": [
-    "01"
+    "01",
+    "08"
   ],
   "debug": false,
   "format_hardness": "soft",
-  "timestamp": "2026-11-06T19:53:19",
-  "completed": false,
-  "manifest": null,
-  "note": "Reconstructed 2026-11-07 from output filenames: this run was killed by a Windows restart at 00:00:49 before last-run settings were saved at run start."
+  "timestamp": "2026-11-08T13:14:40.434772",
+  "completed": true,
+  "manifest": "runs/20261108131440.manifest.json",
+  "finished": "2026-11-08T14:02:29.651814"
 }

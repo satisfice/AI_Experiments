@@ -2,6 +2,8 @@
 - experiment.json should also have a key, "completed", that defaults to false and is changed to true as soon as the current experiment is completed.
 - Use experiment.json to determine whether the last run was completed, and if not, display the options that will be completed.
 
+Create a JQ parser to identify unique items per model.
+
 ================================================================================
 CODESCENE CODE HEALTH ANALYSIS — 2026-06-10
 ================================================================================
