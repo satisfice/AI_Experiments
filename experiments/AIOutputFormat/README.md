@@ -433,6 +433,56 @@ invoked. Currently contains one valid example per supported format:
 | `html_codefenced.html` | HTML | mismatch: HTML wrapped in markdown backticks |
 | `yaml_codefenced.yml` | YAML | mismatch: YAML wrapped in markdown backticks |
 
+### build_reference_names.py (reference list of organism common names)
+
+Builds a reference list of English common names of organisms, to compare against the items the animals experiment returns. It downloads three free, open taxonomy databases the first time it runs (about 1.3 GB in total) and caches them:
+
+| Source | Archive | Licence |
+|---|---|---|
+| GBIF Backbone Taxonomy (`gbif`) | `backbone.zip` (~970 MB): `VernacularName.tsv` + `Taxon.tsv` | CC BY 4.0 -- cite "GBIF Secretariat, GBIF Backbone Taxonomy" |
+| NCBI Taxonomy (`ncbi`) | `taxdump.tar.gz` (~80 MB): `names.dmp` + `nodes.dmp` | Public domain |
+| ITIS (`itis`) | `itisSqlite.zip` (~225 MB): `ITIS.sqlite` | Public domain |
+
+All kingdoms are included (animals, plants, fungi, bacteria, ...). Group names such as "sharks", "birds" or "oaks" are kept unless `--species-only` is given. GBIF vernacular names without a language tag are left out.
+
+Names are normalised the same way experiment items are: Unicode NFC, parenthetical content removed, outer quotes stripped, whitespace collapsed, lowercased. Internal hyphens and apostrophes are kept. Nothing is singularised: the sources often use plurals ("sharks") where models answer in the singular ("shark").
+
+```bash
+python build_reference_names.py                      # all sources, all names
+python build_reference_names.py --sources gbif,ncbi  # a subset of sources
+python build_reference_names.py --species-only       # drop group names
+python build_reference_names.py --offline            # cached archives only
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--sources LIST` | `gbif,ncbi,itis` | Comma-separated sources to use |
+| `--species-only` | off | Keep only species-level (and lower) names |
+| `--output-dir DIR` | `reference/` | Where the outputs are written |
+| `--cache-dir DIR` | `reference/downloads/` | Where downloaded archives are kept (not tracked in git) |
+| `--offline` | off | Do not contact the servers; use cached archives only |
+| `-h`, `--help` | | Show help |
+
+Outputs in `reference/`:
+
+| File | Contents |
+|---|---|
+| `organism_common_names.txt` | Unique names, one per line, sorted -- same shape as `results/*_unique_items.txt` |
+| `organism_common_names.tsv` | `name`, `kingdom`, `rank`, `sources`, `scientific_name`, one row per distinct name/kingdom/rank. Kingdoms use GBIF names for every source (NCBI's Metazoa becomes `Animalia`, and so on) |
+| `organism_common_names.meta.json` | Build time, source URLs, licences, archive dates and counts |
+
+Example comparisons (Git Bash):
+
+```bash
+# experiment items not found in the reference list
+comm -23 results/animals_2611_20261109185249_unique_items.txt reference/organism_common_names.txt
+
+# animal-only reference list from the TSV
+awk -F'\t' 'NR>1 && $2=="Animalia" {print $1}' reference/organism_common_names.tsv | sort -u > animal_names.txt
+```
+
+`comm` needs both files sorted in the same order. If it complains, re-sort both with `LC_ALL=C sort`.
+
 ## Output Files
 
 Output files are named with the pattern:
@@ -527,6 +577,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 ```
 
 (PowerShell: `$env:UPDATE_SNAPSHOTS=1; python -m unittest discover -s tests`, then `Remove-Item Env:UPDATE_SNAPSHOTS`.)
+
+`tests/test_build_reference_names.py` holds unit tests for `build_reference_names.py`: name normalisation, the `--species-only` filter, NCBI kingdom lookup and argument checking. They need no network access or archives.
 
 ## Architecture
 

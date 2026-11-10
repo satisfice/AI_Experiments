@@ -1,0 +1,47 @@
+{
+  "built": "2026-11-10T06:06:57+00:00",
+  "language": "English",
+  "speciesOnly": false,
+  "normalisation": "NFC; parentheticals removed; outer quotes stripped; whitespace collapsed; lowercased",
+  "sources": {
+    "gbif": {
+      "title": "GBIF Backbone Taxonomy",
+      "url": "https://hosted-datasets.gbif.org/datasets/backbone/current/backbone.zip",
+      "licence": "CC BY 4.0 (cite: GBIF Secretariat, GBIF Backbone Taxonomy)",
+      "archiveModified": "2026-11-10T06:03:49+00:00",
+      "namesRead": 336501,
+      "namesKept": 336500
+    },
+    "ncbi": {
+      "title": "NCBI Taxonomy",
+      "url": "https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz",
+      "licence": "Public domain (US Government work)",
+      "archiveModified": "2026-11-10T06:03:00+00:00",
+      "namesRead": 46640,
+      "namesKept": 46640
+    },
+    "itis": {
+      "title": "Integrated Taxonomic Information System (ITIS)",
+      "url": "https://www.itis.gov/downloads/itisSqlite.zip",
+      "licence": "Public domain (US Government work)",
+      "archiveModified": "2026-11-10T06:04:46+00:00",
+      "namesRead": 118309,
+      "namesKept": 118309
+    }
+  },
+  "uniqueNames": 270240,
+  "tsvRows": 287437,
+  "uniqueNamesByKingdom": {
+    "Animalia": 183252,
+    "Archaea": 20,
+    "Bacteria": 318,
+    "Chromista": 158,
+    "Eukaryota (other)": 92,
+    "Fungi": 3888,
+    "Plantae": 82630,
+    "Protozoa": 35,
+    "Viruses": 92,
+    "incertae sedis": 23,
+    "unclassified": 3
+  }
+}
