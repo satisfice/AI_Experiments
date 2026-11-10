@@ -17,18 +17,20 @@ Sources (all free and open; downloaded on first use and cached):
 
 Outputs (in --output-dir, default reference/):
   organism_common_names.txt        names only, comparison-ready
-  organism_common_names.tsv        name, kingdom, rank, sources, scientific_name
+  organism_common_names.tsv.gz     gzipped TSV: name, kingdom, rank, sources,
+                                   scientific_name
   organism_common_names.meta.json  sources, download dates, licences, counts
 
 Kingdoms are reported in GBIF style (Animalia, Plantae, Fungi, Bacteria,
 Archaea, Chromista, Protozoa, Viruses, ...) for every source, so the TSV can be
-filtered to animals later with e.g. `awk -F'\\t' '$2=="Animalia"'`.
+filtered to animals later with e.g. `zcat ... | awk -F'\\t' '$2=="Animalia"'`.
 
 Uses only the Python standard library.
 """
 
 import argparse
 import csv
+import gzip
 import io
 import json
 import re
@@ -438,24 +440,33 @@ def write_outputs(merged: Merged, output_dir: Path, args: argparse.Namespace,
                   archives: Dict[str, Path]) -> Dict[str, Path]:
     """Write the .txt, .tsv and .meta.json outputs; return their paths."""
     output_dir.mkdir(parents=True, exist_ok=True)
-    paths = {ext: output_dir / f"{OUTPUT_BASENAME}{ext}" for ext in (".txt", ".tsv", ".meta.json")}
+    paths = {ext: output_dir / f"{OUTPUT_BASENAME}{ext}" for ext in (".txt", ".tsv.gz", ".meta.json")}
 
     unique_names = sorted({name for name, _, _ in merged.rows})
     with open(paths[".txt"], "w", encoding="utf-8", newline="\n") as out:
         out.writelines(name + "\n" for name in unique_names)
     log(f"Wrote {len(unique_names):,} unique names to {paths['.txt']}")
 
-    with open(paths[".tsv"], "w", encoding="utf-8", newline="") as out:
-        writer = csv.writer(out, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_MINIMAL)
-        writer.writerow(["name", "kingdom", "rank", "sources", "scientific_name"])
-        for (name, kingdom, rank), (sources, scientific) in sorted(merged.rows.items()):
-            writer.writerow([name, kingdom, rank, ",".join(sorted(sources)), scientific])
-    log(f"Wrote {len(merged.rows):,} name/kingdom/rank rows to {paths['.tsv']}")
+    _write_tsv_gz(merged, paths[".tsv.gz"])
+    log(f"Wrote {len(merged.rows):,} name/kingdom/rank rows to {paths['.tsv.gz']}")
 
     paths[".meta.json"].write_text(json.dumps(
         _metadata(merged, args, archives, len(unique_names)), indent=2), encoding="utf-8")
     log(f"Wrote provenance to {paths['.meta.json']}")
     return paths
+
+
+def _write_tsv_gz(merged: Merged, path: Path) -> None:
+    """Write the name/kingdom/rank/sources/scientific_name table as gzipped
+    TSV. The gzip header timestamp is fixed (mtime=0) so identical data gives
+    an identical file, keeping git diffs quiet on rebuilds."""
+    with open(path, "wb") as raw, \
+            gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as zipped, \
+            io.TextIOWrapper(zipped, encoding="utf-8", newline="") as out:
+        writer = csv.writer(out, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_MINIMAL)
+        writer.writerow(["name", "kingdom", "rank", "sources", "scientific_name"])
+        for (name, kingdom, rank), (sources, scientific) in sorted(merged.rows.items()):
+            writer.writerow([name, kingdom, rank, ",".join(sorted(sources)), scientific])
 
 
 def _metadata(merged: Merged, args: argparse.Namespace, archives: Dict[str, Path],

@@ -459,7 +459,7 @@ python build_reference_names.py --offline            # cached archives only
 | `--sources LIST` | `gbif,ncbi,itis` | Comma-separated sources to use |
 | `--species-only` | off | Keep only species-level (and lower) names |
 | `--output-dir DIR` | `reference/` | Where the outputs are written |
-| `--cache-dir DIR` | `reference/downloads/` | Where downloaded archives are kept (not tracked in git) |
+| `--cache-dir DIR` | `reference/downloads/` | Where downloaded archives are kept (excluded from git by `.gitignore`) |
 | `--offline` | off | Do not contact the servers; use cached archives only |
 | `-h`, `--help` | | Show help |
 
@@ -468,7 +468,7 @@ Outputs in `reference/`:
 | File | Contents |
 |---|---|
 | `organism_common_names.txt` | Unique names, one per line, sorted -- same shape as `results/*_unique_items.txt` |
-| `organism_common_names.tsv` | `name`, `kingdom`, `rank`, `sources`, `scientific_name`, one row per distinct name/kingdom/rank. Kingdoms use GBIF names for every source (NCBI's Metazoa becomes `Animalia`, and so on) |
+| `organism_common_names.tsv.gz` | Gzipped TSV (about 18 MB uncompressed): `name`, `kingdom`, `rank`, `sources`, `scientific_name`, one row per distinct name/kingdom/rank. Kingdoms use GBIF names for every source (NCBI's Metazoa becomes `Animalia`, and so on). Read it with `zcat`, or in Python with `gzip.open(path, "rt", encoding="utf-8")` |
 | `organism_common_names.meta.json` | Build time, source URLs, licences, archive dates and counts |
 
 Example comparisons (Git Bash):
@@ -478,7 +478,7 @@ Example comparisons (Git Bash):
 comm -23 results/animals_2611_20261109185249_unique_items.txt reference/organism_common_names.txt
 
 # animal-only reference list from the TSV
-awk -F'\t' 'NR>1 && $2=="Animalia" {print $1}' reference/organism_common_names.tsv | sort -u > animal_names.txt
+zcat reference/organism_common_names.tsv.gz | awk -F'\t' 'NR>1 && $2=="Animalia" {print $1}' | sort -u > animal_names.txt
 ```
 
 `comm` needs both files sorted in the same order. If it complains, re-sort both with `LC_ALL=C sort`.
