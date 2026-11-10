@@ -9,8 +9,39 @@ text_parser also call several of them directly (clean_strip_leading_bullets,
 clean_strip_leading_numbers, clean_strip_quotes)."""
 
 import re
+import unicodedata
 
 from item_quality import _LEADING_PUNCT_RE, _TRAILING_PUNCT_RE
+
+
+def _is_invisible(char):
+    """True for characters that render as nothing but make strings compare unequal:
+    Unicode format characters (category Cf: zero-width space/joiners, byte-order
+    mark, soft hyphen, bidi marks) and variation selectors (U+FE00-FE0F,
+    U+E0100-E01EF; e.g. 2 x U+FE00 before 'dog' in a claudeopus55 CSV)."""
+    code = ord(char)
+    return (unicodedata.category(char) == "Cf" or 0xFE00 <= code <= 0xFE0F
+            or 0xE0100 <= code <= 0xE01EF)
+
+
+def clean_strip_invisible_chars(items):
+    """Remove invisible characters (see _is_invisible) anywhere in each item.
+    Rule: Strip-Invisible-Characters.
+    Returns (items, cleanup_str_or_none). The cleanup string lists the code points removed."""
+    result = []
+    changed = 0
+    removed = set()
+    for item in items:
+        found = {char for char in item if _is_invisible(char)}
+        if found:
+            changed += 1
+            removed |= found
+            item = ''.join(char for char in item if char not in found).strip()
+        result.append(item)
+    if not changed:
+        return result, None
+    codes = ' '.join(f"U+{ord(char):04X}" for char in sorted(removed))
+    return result, f"Strip-Invisible-Characters: {changed} items ({codes})"
 
 
 def _punct_cleanup_str(rule, changed, chars_stripped):

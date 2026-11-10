@@ -24,6 +24,7 @@ from item_quality import (
     detect_case,
 )
 from item_cleanup import (
+    clean_strip_invisible_chars,
     clean_strip_leading_format,
     clean_strip_number_word_prefix,
     clean_remove_parenthetical,
@@ -269,6 +270,7 @@ def _check_item_quality_issues(cleaned_items, max_item_length):
 def _apply_cleanup_pipeline(items):
     """Apply cleanup pipeline to items. Returns (processed_items, processing_cleanups)."""
     cleanup_pipeline = [
+        clean_strip_invisible_chars,  # first, so later steps see the visible text
         clean_strip_leading_format,
         clean_strip_number_word_prefix,
         clean_remove_parenthetical,

@@ -231,7 +231,7 @@ summarize.py works on one **target folder**, `results/` unless `-t` names anothe
 
 - `<prefix>_results.json`: every trial's metadata and items (after cleanup). Duplicate counts per trial: `duplicatedItems` is how many distinct items occur more than once, and `totalDuplicates` counts every occurrence after an item's first (`cat, cat, cat, dog, dog, eel` gives 2 and 3). These replace the single `duplicates` field (equal to `duplicatedItems`) in results files from before 2026-11-09.
 - `<prefix>_quality.json` (when there are quality issues)
-- `<prefix>_unique_items.txt`: each distinct item after cleanup (lowercased, punctuation, bullets, numbers and quotes stripped), sorted. Line breaks inside an item are written as `\n`, so each line is one item. Lines end in CRLF on Windows.
+- `<prefix>_unique_items.txt`: each distinct item after cleanup (lowercased; invisible characters such as zero-width spaces, soft hyphens and variation selectors removed; punctuation, bullets, numbers and quotes stripped), sorted. Rules are documented in `cleanup_rules.json`. Line breaks inside an item are written as `\n`, so each line is one item. Lines end in CRLF on Windows.
 - `<prefix>_unique_source_items.txt`: each distinct item exactly as the parser extracted it, before cleanup (original case and stray characters kept), sorted by its first run of letters ignoring case, so variants of one name sit together. Line breaks inside an item are written as `\n`, so each line is one item. Compare it with `_unique_items.txt` to see what cleanup changed.
 
 `unique_source_items.txt` files written between 2026-08-17 and 2026-11-09 are wrong: a refactoring made them collect the cleaned items, so they hold the same items as `unique_items.txt` in a different order.
@@ -600,6 +600,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 (PowerShell: `$env:UPDATE_SNAPSHOTS=1; python -m unittest discover -s tests`, then `Remove-Item Env:UPDATE_SNAPSHOTS`.)
 
 `tests/test_build_reference_names.py` holds unit tests for `build_reference_names.py`: name normalisation, the `--species-only` filter, NCBI kingdom lookup and argument checking. They need no network access or archives.
+
+`tests/test_item_cleanup.py` checks the Strip-Invisible-Characters rule, on its own and within `process_and_track`.
 
 `tests/test_html_tables.py` checks that HTML tables give one item per cell (header cells included, bold inside cells, lists still taking priority) and that `_unique_items.txt` escapes line breaks inside items.
 

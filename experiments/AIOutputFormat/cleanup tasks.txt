@@ -26,6 +26,7 @@ JSON-Set-Format-Conversion
 Lowercase
 Markdown-Strip-Bold-Tags
 Markdown-Strip-Italic-Tags
+Strip-Invisible-Characters
 Strip-Leading-Bullets
 Strip-Leading-Numbers
 Strip-Quotes

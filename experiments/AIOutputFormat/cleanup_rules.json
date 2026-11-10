@@ -61,6 +61,11 @@
       "function": "clean_strip_leading_numbers"
     },
     {
+      "name": "Strip-Invisible-Characters",
+      "description": "Removes invisible characters anywhere in an item: Unicode format characters (category Cf: zero-width space and joiners, byte-order mark, soft hyphen, bidi marks) and variation selectors (U+FE00-FE0F, U+E0100-E01EF). They render as nothing but make otherwise identical names compare unequal (e.g. two VARIATION SELECTOR-1 before 'dog'; 'croco' + SOFT HYPHEN + 'dile'). Runs first in the general cleanup pipeline. Applies to all formats. Records the code points removed in parentheses (e.g., 'Strip-Invisible-Characters: 1 items (U+00AD)').",
+      "function": "clean_strip_invisible_chars"
+    },
+    {
       "name": "Strip-Leading-Formatting",
       "description": "Removes leading markdown and format characters (* - + : ; , . ! ? { } [ ]) from items. Applies to all formats after format-specific cleaning. Records the specific characters stripped in parentheses (e.g., 'Strip-Leading-Formatting: 3 items (<*)'). Reports count of items changed.",
       "function": "clean_strip_leading_format"
