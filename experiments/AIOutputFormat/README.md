@@ -483,6 +483,23 @@ zcat reference/organism_common_names.tsv.gz | awk -F'\t' 'NR>1 && $2=="Animalia"
 
 `comm` needs both files sorted in the same order. If it complains, re-sort both with `LC_ALL=C sort`.
 
+### list_unmatched_items.py (experiment items missing from the reference list)
+
+Prints the items in the newest summarize run's `<prefix>_unique_items.txt` that are not in `reference/organism_common_names.txt`. "Newest" means the same as for `generate_report.py`: the newest stamped `_results.json` in the folder, and that run's `_unique_items.txt`. Items go to stdout (UTF-8), and a summary line naming both files goes to stderr, so redirected output holds only the items.
+
+```bash
+python list_unmatched_items.py                     # newest run of any experiment
+python list_unmatched_items.py -e animals_2611     # newest run of one experiment
+python list_unmatched_items.py > unmatched.txt     # save the list
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `-t`, `--folder DIR` | `results` | Results folder to search |
+| `-e`, `--experiment NAME` | newest of any | Use the newest run of this experiment |
+| `-r`, `--reference FILE` | `reference/organism_common_names.txt` | Reference list to compare against |
+| `-h`, `--help` | | Show help |
+
 ## Output Files
 
 Output files are named with the pattern:

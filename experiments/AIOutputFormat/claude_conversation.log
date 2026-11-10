@@ -488,3 +488,7 @@ CLAUDE: No single database names every organism; most described species have onl
 USER: Commit the gzipped TSV, and add the gitignore entry.
 
 CLAUDE: build_reference_names.py now writes reference/organism_common_names.tsv.gz directly (gzip header mtime fixed at 0 so identical data gives an identical file); the 18 MB uncompressed TSV was deleted. Rebuild from cached archives: 287,437 rows, 4.3 MB compressed; the names .txt is byte-identical to the committed one. New experiments/AIOutputFormat/.gitignore excludes reference/downloads/ (the ~1.3 GB archive cache) and any leftover uncompressed TSV. README updated (zcat examples, .tsv.gz). Tests 15/15; Code Health 10.0.
+
+USER: Write a program to list the species from the most recent unique_items.txt file that are NOT in the reference .txt file; no more than a few lines. Then: track it, and investigate the whitespace items.
+
+CLAUDE: New list_unmatched_items.py (about 20 lines including --help): finds the newest run with file_io.find_results_file + companion_path (same rule as generate_report.py), prints unmatched items to stdout as UTF-8 (the first version failed with UnicodeEncodeError under cp1252 when redirected; also moved code under main() so importing it does not run it) and a summary to stderr. Newest run: 860 of 1,971 items in results/animals_2611_20261109185249_unique_items.txt are not in the reference list; 40 of the file's lines have leading or trailing whitespace. Code Health 10.0. README updated.
