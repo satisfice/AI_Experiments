@@ -504,6 +504,46 @@ python list_unmatched_items.py > unmatched.txt     # save the list
 | `-r`, `--reference FILE` | `reference/organism_common_names.txt` | Reference list to compare against |
 | `-h`, `--help` | | Show help |
 
+### set_report.py (per-set cleanup and quality report with a model comparison)
+
+Writes a Markdown report on one experiment. It shows which models seem most capable and which most erratic, and what cleanup and quality problems each trial set (model, temperature, format, hardness, prompt) had.
+
+```bash
+python set_report.py                    # list the experiments in results/ and prompt for one
+python set_report.py -e animals_2611    # no prompt
+```
+
+Steps:
+
+1. Without `-e`, it lists the experiments found in the output file names, with their file counts and newest timestamps, and prompts for a number.
+2. It runs `summarize.py -e <experiment> -t <target> --no-prompt` (output streamed), so the report always reflects the current parsers and cleanup rules. This is the slow part: about 2.5 minutes for 6,720 outputs.
+3. It reads that run's `<experiment>_<stamp>_results.json` and `_quality.json`.
+4. It writes `<target>/<experiment>_<stamp>_set_report.md`. Here `<stamp>` is the timestamp of the experiment's **newest output file**, not the time of the run, so re-running on unchanged data overwrites the same report. Reports are not tracked (`.gitignore`: `*_set_report.md`).
+
+Report contents:
+
+- **Header**: source summary files, trial and set counts, and a warning naming any sets whose `tNN` trials were written before 2026-11-05. Those trials ran at the model's default temperature.
+- **Model comparison, aggregated**: one row per model, each measure followed by the model's rank (1 = best; ties share a rank). Measures: clean trials (complete, at least one item, no repair cleanup, no file-level quality issue); trials needing repair; trials needing cosmetic cleanup; incomplete; repetition loop; parse failed (0 items); quality-issue instances per trial; mean item-count coefficient of variation within a set; sets with inconsistent format treatment; share of items in the reference list. The models may not share the same sets, so read this with the subdivided tables.
+- **Model comparison, subdivided**: the same table for each format / hardness / prompt group, temperatures pooled, listing only the models with trials in that group.
+- **One section per trial set**: items per trial (min, max, mean, StDev); format styles and file-level flags; cleanup tables by group with "trials affected / N" and, for the rules that count them, items changed; quality issues with instance counts and up to 3 examples.
+
+Cleanup groups (the rule-group constants at the top of `set_report.py`; edit them when `cleanup_rules.json` gains a rule):
+
+| Group | Meaning | Examples |
+|---|---|---|
+| Repair | The output was defective and had to be recovered | `JSON-Truncated-Recovery`, `HTML-PlainText-Fallback`, `Strip-Unbalanced-Codefence`, items outside list tags (`Extract-From-P-Tags`), invented tags |
+| Cosmetic | Items needed tidying | `Lowercase`, `Strip-Leading-Bullets`, `Strip-Quotes`, `Strip-Leading-Numbers` (except numbered text) |
+| Expected parsing | Normal extraction for the format | `Extract-From-LI-Tags`, `Extract-from-JSON-Codefence-Markdown`, `CSV-Parse-Single-Row`, `Strip-Leading-Numbers` for `.txt1` |
+| Not counted | Detection only, reported as a quality issue | `Non-Western-Characters` |
+| Unclassified | A rule missing from the groups; set_report.py prints a warning naming it | |
+
+| Option | Default | Meaning |
+|---|---|---|
+| `-e`, `--experiment NAME` | prompt | Experiment to report on |
+| `-t`, `--target DIR` | `results` | Folder holding the output files; summary files and the report are written there |
+| `-r`, `--reference FILE` | `reference/organism_common_names.txt` | Reference list for the in-reference measure; the column is omitted if the file is missing |
+| `-h`, `--help` | | Show help |
+
 ## Output Files
 
 Output files are named with the pattern:
@@ -603,6 +643,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 
 `tests/test_item_cleanup.py` checks the Strip-Invisible-Characters rule, on its own and within `process_and_track`.
 
+`tests/test_set_report.py` checks `set_report.py`: rule grouping (including the `.txt1` exception and the fallback for unlisted tags), rule tallies, the clean-trial test, ranking with ties, the measures, loading and report assembly.
+
 `tests/test_html_tables.py` checks that HTML tables give one item per cell (header cells included, bold inside cells, lists still taking priority) and that `_unique_items.txt` escapes line breaks inside items.
 
 ## Architecture
@@ -620,6 +662,7 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 - `parsing_common.py`: Parsing helpers shared by two or more format parsers (nested-list flattening, single-row/one-per-line extraction)
 - `item_quality.py`: Format-agnostic item-level quality detectors (punctuation, markup artifacts, repeated characters, case)
 - `item_cleanup.py`: Format-agnostic item cleanup transforms (strip punctuation/bullets/numbers/quotes, lowercase)
+- `set_report.py`: Markdown report per trial set (cleanup by group, quality issues) with a model comparison; runs `summarize.py` first
 - `generate_report.py`: Generates interactive HTML reports using Plotly with dual-column comparison mode
 - `color_picker.py`: Interactive terminal tool for assigning and randomizing model colors in `models.json`
 - `ollama_service.py`: Detects whether the local Ollama server is up and starts `ollama serve` (detached) if not

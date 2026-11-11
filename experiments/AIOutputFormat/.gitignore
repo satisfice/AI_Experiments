@@ -2,3 +2,6 @@
 # uncompressed TSV written by older versions of the script
 reference/downloads/
 reference/organism_common_names.tsv
+
+# set_report.py output (regenerated on demand; not tracked)
+*_set_report.md
