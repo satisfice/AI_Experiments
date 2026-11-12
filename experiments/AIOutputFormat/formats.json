@@ -2,27 +2,27 @@
   "txt": {
     "extension": "txt",
     "soft": "Return the results in plain text format.",
-    "hard": "Return the results in plain text format. Put each item, uncapitalized, on a single line, with no punctuation, no bullet markers, no leading numbers."},
+    "hard": "Return the results in plain text format. Put each item, uncapitalized, on its own line. Do not include bullet markers, leading numbers, or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe)."},
   "txt1": {
     "extension": "txt1",
     "soft": "Return the results in plain text format, with leading numbers before each item.",
-    "hard": "Return the results in plain text format, Put each item, uncapitalized, on a single line, with a leading number, a period, and a space before each one. Do not include any other markers or punctuation."},
+    "hard": "Return the results in plain text format. Put each item, uncapitalized, on its own line, with a leading number, a period, and a space before it. Do not include any other markers or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe)."},
   "md": {
     "extension": "md",
     "soft": "Return the results in markdown format.",
-    "hard": "Return the results in markdown format, codefenced. Put each item, uncapitalized, on a single line, with a leading hyphen before each one. Do not include any other markers or punctuation. "},
+    "hard": "Return the results in markdown format, codefenced. Put each item, uncapitalized, on its own line, with a leading hyphen before it. Do not include any other markers or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe)."},
   "json": {
     "extension": "json",
     "soft": "Return the results as JSON format.",
-    "hard": "Return the results as JSON format, codefenced, and properly delimited by braces. After the opening brace, create an array with a leading bracket, followed by each item, uncapitalized, in quotes, on a single line, followed by a comma (except the last item). Then close the bracket and the brace."},
+    "hard": "Return the results in JSON format, codefenced, as an object with a single key, \"items\", whose value is an array. Put each item, uncapitalized and in quotes, on its own line, followed by a comma (except the last item)."},
   "yml": {
     "extension": "yml",
     "soft": "Return the results in YAML format.",
-    "hard": "Return the results in YAML format, codefenced. Make each item a list item, uncapitalized, on its own line, preceded by a  single hyphen. Do not include any other markers, numbers, punctuation."},
+    "hard": "Return the results in YAML format, codefenced. Make each item a list item, uncapitalized, on its own line, preceded by a single hyphen. Do not include any other markers, numbers, or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe)."},
   "csv": {
     "extension": "csv",
     "soft": "Return the results in CSV format.",
-    "hard": "Return the results in CSV format. Put all of the items on a single line, with each item followed by a comma. Do not include any other markers or punctuation."},
+    "hard": "Return the results in CSV format. Put all of the items, uncapitalized, on one line, separated by commas, with no comma after the last item. Do not include any other markers or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe)."},
   "html": {
     "extension": "html",
     "soft": "Return the results in HTML.",

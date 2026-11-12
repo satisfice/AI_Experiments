@@ -65,20 +65,25 @@ Use `color_picker.py` to interactively assign or randomize colors instead of edi
 
 ### Output Formats
 
-Edit `formats.json` to configure output formats. Each format specifies an extension and a format instruction:
+Edit `formats.json` to configure output formats. Each format specifies an extension and two format instructions, one per hardness (see `--format-hardness`):
 
 ```json
 {
   "txt": {
     "extension": "txt",
-    "prompt": "Return the results in plain text format."
-  },
-  "json": {
-    "extension": "json",
-    "prompt": "Return the results in JSON format."
+    "soft": "Return the results in plain text format.",
+    "hard": "Return the results in plain text format. Put each item, uncapitalized, on its own line. ..."
   }
 }
 ```
+
+The hard instructions were revised on 2026-11-12. Hard-hardness outputs written before then used the earlier wording, so do not pool them with later hard outputs; start a new experiment name for runs with the new wording. Changes:
+
+- **JSON**: the old wording ("delimited by braces... create an array... close the bracket and the brace") described `{[...]}`, which is not valid JSON. It now asks for an object with one key, `"items"`, whose value is the array.
+- **One item per line**: txt, txt1, md and json said "each item... on a single line", which could also mean all items on one line, the meaning CSV used. They now say "on its own line"; CSV says "all of the items... on one line".
+- **CSV**: now asks for uncapitalized items, like every other hard format, and for no comma after the last item (it used to ask for a comma after every item).
+- **Punctuation in names**: the formats that forbid punctuation (txt, txt1, md, yml, csv) now allow punctuation that is part of an item's name, such as a hyphen or apostrophe.
+- Wording fixes: a comma splice in txt1 and a double space and missing "or" in yml.
 
 ### API Keys
 

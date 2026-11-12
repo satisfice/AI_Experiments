@@ -542,3 +542,11 @@ CLAUDE: Re-ran; no new data at that point, so results matched the previous run (
 USER: There is new data in animals_2611. Re-run summarize and set_report accordingly.
 
 CLAUDE: set_report.py (which runs summarize first) read animals_2611_20261112122834_*; 392 sets, 7,840 trials; report results/animals_2611_20261112122306_set_report.md. New data: hard-hardness sets for claudeopus55 and claudesonnet55. Hard sets: Opus 100% clean, Sonnet 86.1%, Haiku 85.9%. All Sonnet/Haiku hard repairs are JSON-Set-Format-Conversion (78/80 and 79/80 JSON trials): the formats.json hard JSON instruction ("braces ... then an array with a leading bracket") literally asks for {[...]}, which is invalid JSON; Sonnet and Haiku comply literally, Opus writes {"animals": [...]}. Flagged as a prompt-design issue; no code changed.
+
+USER: Review formats.json.
+
+CLAUDE: Measurement problems in the hard prompts: (1) JSON asked for {[...]}, which is invalid; (2) "on a single line" meant one item per line in txt/txt1/md/json but all items on one line in csv; (3) CSV omitted "uncapitalized"; (4) CSV asked for a comma after every item; (5) "no punctuation" conflicts with names such as red-tailed hawk; (6) codefencing is requested only in md/json/yml. Plus wording slips. Recommended a new experiment name after any change.
+
+USER: 1. Fix. 2. Make consistent. 3. Add "uncapitalized". 4. Fix. 5. In prompts that control punctuation, add an exception for punctuation within animal names. 6. Advise how to express this.
+
+CLAUDE: formats.json hard prompts rewritten. JSON: object with a single key "items" holding the array (parse_json gives Extract-from-Codefence-Markdown, JSON-Dict-Value-Extraction, JSON-Nested-List-Flattening, all expected parsing in set_report, so compliance no longer counts as repair). "On its own line" for txt/txt1/md/json; CSV "all of the items, uncapitalized, on one line, separated by commas, with no comma after the last item". Punctuation exception added to txt, txt1, md, yml, csv, worded "part of an item's name" rather than "animal's name" because formats.json is shared with addresses-soft.prompt. Fixed txt1 comma splice and yml spacing/"or". Soft prompts and html unchanged. README: replaced the stale formats.json example (old "prompt" key) and added a dated note on the revision. Codefencing advice given in conversation.
