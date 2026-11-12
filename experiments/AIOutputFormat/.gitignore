@@ -5,3 +5,6 @@ reference/organism_common_names.tsv
 
 # set_report.py output (regenerated on demand; not tracked)
 *_set_report.md
+
+# Python bytecode caches (regenerated on every run)
+__pycache__/
