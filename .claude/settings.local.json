@@ -28,7 +28,18 @@
       "Read(//tmp/**)",
       "Bash(cp results/quality.json /tmp/run_a_quality.json)",
       "Bash(cp results/unique_source_items.txt /tmp/run_a_unique_source.txt)",
-      "Bash(git push *)"
+      "Bash(git push *)",
+      "Bash(sed -n *)",
+      "Bash(head *)",
+      "Bash(tail *)",
+      "Bash(cat *)",
+      "Bash(grep *)",
+      "Bash(wc *)",
+      "Bash(git status)",
+      "Bash(git status *)",
+      "Bash(git log *)",
+      "Bash(git diff *)",
+      "Bash(git show *)"
     ]
   }
 }
