@@ -123,7 +123,7 @@ class ReportTests(unittest.TestCase):
                "reference": None}
         report = sr.build_report([s], ctx)
         self.assertIn("### All sets, aggregated per model", report)
-        self.assertIn("| JSON-Truncated-Recovery | 1 / 2 |  |", report)
+        self.assertIn("| JSON-Truncated-Recovery | 1 / 2 | whole output |", report)
         self.assertIn("`Here \\| is` (f.json)", report)
         self.assertNotIn("In reference list", report)
 

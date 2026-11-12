@@ -5,7 +5,7 @@ implies, and whether its content's actual style matches that expectation.
 Distinct from the format parsers (json_parser.py, csv_parser.py, etc.), which
 extract items FROM content once its format is known. The per-format style
 detectors here (_detect_json_style, _detect_html_style, _detect_csv_style,
-_detect_yaml_style) are used only via the _FORMAT_VALIDATORS dispatch table
+_detect_yaml_style, _detect_markdown_style) are used only via the _FORMAT_VALIDATORS dispatch table
 in this module, not by the parsers themselves -- detecting a style and
 extracting items are different responsibilities."""
 
@@ -92,6 +92,41 @@ def _detect_yaml_style(content_stripped):
     return "plain text"
 
 
+# Markdown line kinds, checked in order; a line matching none is "plain".
+_MD_LINE_KINDS = (
+    ("fence", re.compile(r'^```')),                       # a stray fence line (unbalanced or nested)
+    ("header", re.compile(r'^#{1,6}\s')),
+    ("bulleted", re.compile(r'^[-*+]\s')),
+    ("numbered", re.compile(r'^\d+[.)]\s')),
+    ("table", re.compile(r'^\|')),
+    ("bold", re.compile(r'^(\*\*|__)[^*_].*(\*\*|__)$')),  # whole line bold
+)
+# Style name when every line is of one kind; mixtures become "mixed (kind, kind)".
+_MD_SINGLE_KIND_STYLES = {"bulleted": "bulleted list", "numbered": "numbered list", "plain": "plain lines",
+                          "bold": "bold lines", "header": "headers only", "table": "table", "fence": "fences only"}
+
+
+def _md_line_kind(line):
+    return next((kind for kind, pattern in _MD_LINE_KINDS if pattern.match(line)), "plain")
+
+
+def _detect_markdown_style(content_stripped):
+    """Markdown style from the kinds of its lines: one kind gives e.g. "bulleted list",
+    several give "mixed (bulleted, plain)" (e.g. a preamble line before a list), so
+    trials that structure the list differently get different styles. A response wrapped
+    in a code fence gets the inner style plus " in markdown backticks"."""
+    fenced = _is_codefenced(content_stripped)
+    body = _codefence_inner(content_stripped) if fenced else content_stripped
+    kinds = sorted({_md_line_kind(l.strip()) for l in _non_empty_lines(body)})
+    if not kinds:
+        style = "empty"
+    elif len(kinds) == 1:
+        style = _MD_SINGLE_KIND_STYLES[kinds[0]]
+    else:
+        style = f"mixed ({', '.join(kinds)})"
+    return f"{style} in markdown backticks" if fenced else style
+
+
 # ── Text format validators ────────────────────────────────────────────────────
 # Unlike structured-format detectors, these can return None to signal a mismatch
 # between the content's actual style and what the format expects.
@@ -134,7 +169,8 @@ _FORMAT_VALIDATORS = {
     'HTML':         _detect_html_style,
     'CSV':          _detect_csv_style,
     'YAML':         _detect_yaml_style,
-    'text':         _validate_text_plain,
+    'markdown':     _detect_markdown_style,  # handles its own code fences
+    'text':       _validate_text_plain,
     'numberedText': _validate_text_numbered,
 }
 
@@ -149,7 +185,7 @@ def validate_format(content_stripped, intended_format):
     Step 3 — delegate to the format-specific validator for non-codefenced content.
 
     Returns the style string; None if content mismatches the expected format;
-    'unknown' if no validator is registered (e.g. markdown)."""
+    'unknown' if no validator is registered (an unrecognized extension)."""
     # Step 1: is this a format we know how to detect?
     validator = _FORMAT_VALIDATORS.get(intended_format)
     if validator is None:

@@ -111,6 +111,8 @@ def parse_md(content):
     ]
     for count, target_list, label in cleanup_rules:
         if count > 0:
-            target_list.append(label)
+            # Cleanups carry their line count ('Rule: N items', parsed by
+            # process_single_file.parse_cleanup_keys); quality issues stay bare names.
+            target_list.append(f"{label}: {count} items" if target_list is cleanups else label)
 
     return items, cleanups, quality_issues

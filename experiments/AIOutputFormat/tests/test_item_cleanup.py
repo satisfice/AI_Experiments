@@ -15,8 +15,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from item_cleanup import clean_strip_invisible_chars  # noqa: E402
-from process_single_file import process_and_track  # noqa: E402
+from item_cleanup import clean_lowercase, clean_strip_invisible_chars  # noqa: E402
+from markdown_parser import parse_md  # noqa: E402
+from process_single_file import clean_format_specific, parse_cleanup_keys, process_and_track  # noqa: E402
 
 VS1 = chr(0xFE00)
 SOFT_HYPHEN = chr(0x00AD)
@@ -51,6 +52,30 @@ class PipelineTests(unittest.TestCase):
         items, _, metadata = process_and_track([VS1 + VS1 + "dog", "cat"], ".csv")
         self.assertEqual(items, ["dog", "cat"])
         self.assertIn("Strip-Invisible-Characters: 1 items (U+FE00)", metadata["processingCleanups"])
+
+
+class CleanupCountTests(unittest.TestCase):
+    """Rules that change individual items report how many ('Rule: N items'), so
+    results.json stores a count rather than true."""
+
+    def test_lowercase_counts_items_with_uppercase(self):
+        self.assertEqual(clean_lowercase(["Dog", "cat", "EEL"]), (["dog", "cat", "eel"], "Lowercase: 2 items"))
+
+    def test_lowercase_in_pipeline_becomes_a_count(self):
+        _, _, metadata = process_and_track(["Dog", "cat"], ".txt")
+        self.assertEqual(parse_cleanup_keys(metadata["processingCleanups"])["Lowercase"], 1)
+
+    def test_stray_tag_and_blockquote_counts(self):
+        _, cleanups, _ = clean_format_specific(["<b>dog</b>", "<i>cat", "> eel", "ox"], ".json")
+        self.assertIn("HTML-Stray-Tag-Cleanup: 2 items", cleanups)
+        self.assertIn("Blockquote-Marker-Cleanup: 1 items", cleanups)
+
+    def test_markdown_cleanups_counted_and_quality_issues_bare(self):
+        items, cleanups, quality = parse_md("# Animals\n**Dog**\n**Cat**\n*Eel*\nan **ox** here")
+        self.assertEqual(items, ["Dog", "Cat", "Eel", "an **ox** here"])
+        self.assertEqual(cleanups, ["MD-Header-Removal: 1 items", "Markdown-Strip-Bold-Tags: 2 items",
+                                    "Markdown-Strip-Italic-Tags: 1 items"])
+        self.assertEqual(quality, ["Markdown-Cleanup-Partially-Bold-Line"])
 
 
 if __name__ == "__main__":

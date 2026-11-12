@@ -223,10 +223,10 @@ def clean_format_specific(items, ext):
         result.append(no_bq)
 
     if html_tag_count:
-        cleanups.append("HTML-Stray-Tag-Cleanup")
+        cleanups.append(f"HTML-Stray-Tag-Cleanup: {html_tag_count} items")
         quality_issues.append("stray-html-markup")
     if blockquote_count:
-        cleanups.append("Blockquote-Marker-Cleanup")
+        cleanups.append(f"Blockquote-Marker-Cleanup: {blockquote_count} items")
         quality_issues.append("blockquote-markup")
 
     # Pass 2: strip leading bullet/number markers from formats where they serve as list structure.

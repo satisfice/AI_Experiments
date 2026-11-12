@@ -65,6 +65,7 @@ COSMETIC_RULES = {
     "Strip-Leading-Formatting", "Strip-Trailing-Punctuation", "Strip-Doubled-Punctuation",
     "Strip-Leading-Hyphens", "Strip-Number-Word-Prefix", "Remove-Parenthetical",
     "Strip-Invisible-Characters", "Punctuation-Cleanup", "Markdown-Strip-Bold-Tags",
+    "Markdown-Strip-Italic-Tags", "Markdown-Strip-Bold-And-Italic",
     "MD-Extraneous-Text", "Blockquote-Marker-Cleanup",
 }
 REPAIR_RULES = {
@@ -451,7 +452,7 @@ def group_table(group: str, tallies: Dict[str, RuleTally], set_size: int) -> Lis
     """Markdown table of one cleanup group's rules, most frequent first."""
     lines = [f"**Cleanup: {group}**", "", "| Rule | Trials | Items changed |", "|---|---:|---:|"]
     for rule, tally in sorted(tallies.items(), key=lambda kv: (-kv[1].trials, kv[0])):
-        items = "" if tally.items is None else str(tally.items)
+        items = WHOLE_OUTPUT if tally.items is None else str(tally.items)
         lines.append(f"| {rule} | {tally.trials} / {set_size} | {items} |")
     return lines + [""]
 
@@ -474,8 +475,17 @@ def quality_table(s: TrialSet) -> List[str]:
     return lines + [""]
 
 
+WHOLE_OUTPUT = "whole output"
+SET_NOTES = [
+    "**Trials**: trials in which the rule fired, out of the set's trials.",
+    f"**Items changed**: items the rule changed, summed over those trials (MD-Header-Removal: header "
+    f"lines skipped). *{WHOLE_OUTPUT}* means the rule acts on the response as a whole (extracting from "
+    "tags, fences or CSV rows, repairing JSON) and has no per-item count.",
+]
+
+
 def set_sections(sets: List[TrialSet]) -> List[str]:
-    lines = ["## Trial sets", ""]
+    lines = ["## Trial sets", ""] + [f"- {note}" for note in SET_NOTES] + [""]
     for s in sets:
         lines += set_heading(s) + cleanup_tables(s) + quality_table(s)
     return lines

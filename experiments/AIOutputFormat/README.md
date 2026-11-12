@@ -236,6 +236,10 @@ summarize.py works on one **target folder**, `results/` unless `-t` names anothe
 
 `unique_source_items.txt` files written between 2026-08-17 and 2026-11-09 are wrong: a refactoring made them collect the cleaned items, so they hold the same items as `unique_items.txt` in a different order.
 
+**Format styles.** Each trial's `formatStyle` (in `_results.json`, counted per set in `_quality.json` under `formatIssues`) describes how the response is laid out. Two trials in a set with different styles make the set inconsistent. For markdown (`.md`) the style comes from the kinds of line in the response: `bulleted list`, `numbered list`, `plain lines`, `bold lines`, or `mixed (...)` listing the kinds found (`mixed (numbered, plain)` is typically a preamble before a list; `fence` is a stray code-fence line), with ` in markdown backticks` added when the whole response is code-fenced. Summaries written before 2026-11-12 give `unknown` for every markdown output.
+
+**Cleanup counts.** Rules that change individual items store the number changed in each trial's `cleanup` (`"Strip-Leading-Bullets": 12`); rules that act on the whole response store `true`. Since 2026-11-12 `Lowercase`, `Markdown-Strip-Bold-Tags`, `Markdown-Strip-Italic-Tags`, `Markdown-Strip-Bold-And-Italic`, `MD-Header-Removal` (header lines skipped), `HTML-Stray-Tag-Cleanup` and `Blockquote-Marker-Cleanup` store counts too; earlier summaries have `true` for them.
+
 HTML outputs formatted as a table give one item per `<td>`/`<th>` cell (cleanups `Extract-From-Table-Tags`, `Extract-From-TR-Tags`, `Extract-From-TD-Tags`). Summaries written before 2026-11-10 treated table tags as invalid HTML. They counted every cell twice: once on its own and once inside a multi-line item for its row, which spilled over several lines of `unique_items.txt`. Six outputs in `results/` were affected. Re-run `summarize.py` to correct their counts.
 
 For example, `animals_2611_20261109181500_results.json`. Summary files from before 2026-11-09 (plain `results.json`, `quality.json`, ...) are left as they are and can still be read. To summarize a chosen subset without touching `results/`, copy those output files (with their `meta/*.meta.json` files, if you want the incomplete-response flags) into a folder of their own and pass it with `-t`.
@@ -525,7 +529,7 @@ Report contents:
 - **Header**: source summary files, trial and set counts, and a warning naming any sets whose `tNN` trials were written before 2026-11-05. Those trials ran at the model's default temperature.
 - **Model comparison, aggregated**: one row per model, each measure followed by the model's rank (1 = best; ties share a rank). Measures: clean trials (complete, at least one item, no repair cleanup, no file-level quality issue); trials needing repair; trials needing cosmetic cleanup; incomplete; repetition loop; parse failed (0 items); quality-issue instances per trial; mean item-count coefficient of variation within a set; sets with inconsistent format treatment; share of items in the reference list. The models may not share the same sets, so read this with the subdivided tables.
 - **Model comparison, subdivided**: the same table for each format / hardness / prompt group, temperatures pooled, listing only the models with trials in that group.
-- **One section per trial set**: items per trial (min, max, mean, StDev); format styles and file-level flags; cleanup tables by group with "trials affected / N" and, for the rules that count them, items changed; quality issues with instance counts and up to 3 examples.
+- **One section per trial set**: items per trial (min, max, mean, StDev); format styles and file-level flags; cleanup tables by group with "trials affected / N" and items changed; quality issues with instance counts and up to 3 examples. Items changed reads *whole output* for rules that act on the response as a whole (tag, fence and CSV-row extraction, JSON repair), which have no per-item count.
 
 Cleanup groups (the rule-group constants at the top of `set_report.py`; edit them when `cleanup_rules.json` gains a rule):
 
@@ -644,6 +648,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 `tests/test_item_cleanup.py` checks the Strip-Invisible-Characters rule, on its own and within `process_and_track`.
 
 `tests/test_set_report.py` checks `set_report.py`: rule grouping (including the `.txt1` exception and the fallback for unlisted tags), rule tallies, the clean-trial test, ranking with ties, the measures, loading and report assembly.
+
+`tests/test_markdown_style.py` checks markdown style detection (single-kind, mixed and code-fenced responses). `tests/test_item_cleanup.py` also checks the item counts recorded by `Lowercase`, the markdown rules and the stray-tag/blockquote rules.
 
 `tests/test_html_tables.py` checks that HTML tables give one item per cell (header cells included, bold inside cells, lists still taking priority) and that `_unique_items.txt` escapes line breaks inside items.
 

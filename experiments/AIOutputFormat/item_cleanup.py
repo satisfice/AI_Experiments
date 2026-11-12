@@ -130,11 +130,10 @@ def clean_strip_leading_hyphens(items):
 
 
 def clean_lowercase(items):
-    """Lowercase all items.
+    """Lowercase all items, reporting how many items contained uppercase.
     Rule: Lowercase.
-    Returns (items, cleanup_str)."""
-    result = [item.lower() for item in items]
-    return result, "Lowercase"
+    Returns (items, cleanup_str_or_none)."""
+    return _clean_with_transform(items, "Lowercase", str.lower)
 
 
 def clean_strip_quotes(items):
