@@ -534,3 +534,11 @@ CLAUDE: item_cleanup.clean_lowercase now reports "Lowercase: N items" (items tha
 USER: Yes to both (track tests/test_markdown_style.py; untrack __pycache__ files and ignore them).
 
 CLAUDE: tests/test_markdown_style.py tracked. The 15 tracked __pycache__/*.pyc files (all under experiments/AIOutputFormat) removed from the index with git rm --cached (files stay on disk); .gitignore now has __pycache__/.
+
+USER: run set_report on animals_2611
+
+CLAUDE: Re-ran; no new data at that point, so results matched the previous run (336 sets, 6,720 trials).
+
+USER: There is new data in animals_2611. Re-run summarize and set_report accordingly.
+
+CLAUDE: set_report.py (which runs summarize first) read animals_2611_20261112122834_*; 392 sets, 7,840 trials; report results/animals_2611_20261112122306_set_report.md. New data: hard-hardness sets for claudeopus55 and claudesonnet55. Hard sets: Opus 100% clean, Sonnet 86.1%, Haiku 85.9%. All Sonnet/Haiku hard repairs are JSON-Set-Format-Conversion (78/80 and 79/80 JSON trials): the formats.json hard JSON instruction ("braces ... then an array with a leading bracket") literally asks for {[...]}, which is invalid JSON; Sonnet and Haiku comply literally, Opus writes {"animals": [...]}. Flagged as a prompt-design issue; no code changed.
