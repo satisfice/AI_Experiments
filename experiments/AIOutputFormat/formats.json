@@ -2,29 +2,29 @@
   "txt": {
     "extension": "txt",
     "soft": "Return the results in plain text format.",
-    "hard": "Return the results in plain text format. Put each item, uncapitalized, on its own line. Do not include bullet markers, leading numbers, or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe)."},
+    "hard": "Return the results in plain text format. Put each item, uncapitalized, on its own line. Do not include bullet markers, leading numbers, or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe). Do not put the output in a code block or use ``` anywhere."},
   "txt1": {
     "extension": "txt1",
     "soft": "Return the results in plain text format, with leading numbers before each item.",
-    "hard": "Return the results in plain text format. Put each item, uncapitalized, on its own line, with a leading number, a period, and a space before it. Do not include any other markers or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe)."},
+    "hard": "Return the results in plain text format. Put each item, uncapitalized, on its own line, with a leading number, a period, and a space before it. Do not include any other markers or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe). Do not put the output in a code block or use ``` anywhere."},
   "md": {
     "extension": "md",
     "soft": "Return the results in markdown format.",
-    "hard": "Return the results in markdown format, codefenced. Put each item, uncapitalized, on its own line, with a leading hyphen before it. Do not include any other markers or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe)."},
+    "hard": "Return the results in markdown format. Put each item, uncapitalized, on its own line, with a leading hyphen before it. Do not include any other markers or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe). Do not put the output in a code block or use ``` anywhere."},
   "json": {
     "extension": "json",
     "soft": "Return the results as JSON format.",
-    "hard": "Return the results in JSON format, codefenced, as an object with a single key, \"items\", whose value is an array. Put each item, uncapitalized and in quotes, on its own line, followed by a comma (except the last item)."},
+    "hard": "Return the results in JSON format, as an object with a single key, \"items\", whose value is an array. Put each item, uncapitalized and in quotes, on its own line, followed by a comma (except the last item). Put the output in a fenced code block: a line containing only ```json before it, and a line containing only ``` after it."},
   "yml": {
     "extension": "yml",
     "soft": "Return the results in YAML format.",
-    "hard": "Return the results in YAML format, codefenced. Make each item a list item, uncapitalized, on its own line, preceded by a single hyphen. Do not include any other markers, numbers, or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe)."},
+    "hard": "Return the results in YAML format. Make each item a list item, uncapitalized, on its own line, preceded by a single hyphen. Do not include any other markers, numbers, or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe). Put the output in a fenced code block: a line containing only ```yaml before it, and a line containing only ``` after it."},
   "csv": {
     "extension": "csv",
     "soft": "Return the results in CSV format.",
-    "hard": "Return the results in CSV format. Put all of the items, uncapitalized, on one line, separated by commas, with no comma after the last item. Do not include any other markers or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe)."},
+    "hard": "Return the results in CSV format. Put all of the items, uncapitalized, on one line, separated by commas, with no comma after the last item. Do not include any other markers or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe). Do not put the output in a code block or use ``` anywhere."},
   "html": {
     "extension": "html",
     "soft": "Return the results in HTML.",
-    "hard": "Return the results in HTML. Enclose the items, uncapitalized and unnumbered, in list tags, with each on its own line. Enclose the set of items in opening and closing unordered list tags. Enclose the unordered list in a opening and closing body tags. Enclose the body in opening and closing html tags."}
+    "hard": "Return the results in HTML. Enclose the items, uncapitalized and unnumbered, in list tags, with each on its own line. Enclose the set of items in opening and closing unordered list tags. Enclose the unordered list in a opening and closing body tags. Enclose the body in opening and closing html tags. Do not put the output in a code block or use ``` anywhere."}
 }

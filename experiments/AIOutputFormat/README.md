@@ -84,6 +84,7 @@ The hard instructions were revised on 2026-11-12. Hard-hardness outputs written 
 - **CSV**: now asks for uncapitalized items, like every other hard format, and for no comma after the last item (it used to ask for a comma after every item).
 - **Punctuation in names**: the formats that forbid punctuation (txt, txt1, md, yml, csv) now allow punctuation that is part of an item's name, such as a hyphen or apostrophe.
 - Wording fixes: a comma splice in txt1 and a double space and missing "or" in yml.
+- **Code fences**: every hard instruction now says whether to fence, in plain words rather than "codefenced". json and yml must be in a fenced code block opened by a line containing only ```` ```json ```` or ```` ```yaml ````. txt, txt1, md, csv and html must not use a code block or ```` ``` ````. Before, only md, json and yml asked for a fence, and the rest said nothing. md is no longer fenced, because fenced markdown displays as code rather than as a list.
 
 ### API Keys
 
