@@ -255,3 +255,9 @@ Incident type: Committed without running the test suite
 Context: formats.json commits 04a0d98 and 0313d5b (2026-11-12)
 Description: Changing the hard format instructions changes the prompt lengths recorded in tests/snapshots (test_two_experiments_hard_all_formats, test_interactive_prompts_then_previous_config). The suite was not run before those commits, so two tests were left failing; this surfaced only as the baseline for the next change.
 Resolution: snapshots re-recorded on 2026-11-12 with the refactor, after the diff was checked to contain only the prompt-length changes and the removed sidecars. Lesson: run the full test suite before every commit, including commits that change only configuration files.
+
+[Communication] (noted by Michael): 2026-11-12 17:00
+Incident type: Destructive cleanup not made clear
+Context: logged_requests refactor (commit 6a76fe5), live verification
+Description: Claude Opus 5.5 made one live experiment.py run and four smoke-test calls, then deleted all six records from HTTP_logging.AIOutputFormat as cleanup, along with the run's output files and manifest. The summary mentioned the deletion only in passing, and later answers gave query instructions using that run's id (20261112160059) before saying the collection was empty. The user went looking for the run in MongoDB Compass and found nothing.
+Resolution: explained in conversation; offered a new small run to leave real records to inspect. Lesson: before deleting verification data the user might want to inspect, ask; when giving instructions that use an example id, say at the start whether that record still exists.
