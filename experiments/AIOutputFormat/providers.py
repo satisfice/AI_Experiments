@@ -1,19 +1,19 @@
-# Direct API provider implementation (no LangChain)
-# Each provider makes direct HTTP calls or uses official SDKs
+# Direct API provider implementation (no LangChain, no provider SDKs)
+# Every model call is a plain HTTP request sent through the call log (call_log.py ->
+# logged_requests -> MongoDB), so the full request and reply of each call is kept.
 # Complete transparency - no hidden state or caching
 
-import importlib
 import os
 import logging
-import sys
 import json
+import time
 import urllib.request
-import urllib.error
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from typing import Callable, Mapping, Optional
 from dotenv import load_dotenv
+from call_log import Post, logged_post, now_iso
 from config import get_max_output_tokens, get_model_effort, get_model_timeout
-from utils import format_error, print_error
+from utils import print_error
 
 # Load environment variables from .env file if it exists
 load_dotenv()
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 def get_provider(model_name: str):
     """
     Get provider type for a model name.
-    Returns a callable that takes (model_name, prompt) and returns response text.
+    Returns a callable that takes (model_name, prompt, options) and returns a ModelResponse.
 
     Model name formats:
     - Local Ollama: "llama3.1:8b", "gemma3:12b"
@@ -51,7 +51,8 @@ def get_provider(model_name: str):
 def reinitialize_ollama_model(model_name: str, base_url: str = "http://localhost:11434") -> bool:
     """
     Reinitialize an Ollama model by unloading it from memory via keep_alive=0.
-    The next generation request will reload it fresh.
+    The next generation request will reload it fresh. (A control request, not a
+    generation, so it is not sent through the call log.)
 
     Args:
         model_name: Model name to unload (e.g., "llama3.1:8b")
@@ -85,6 +86,10 @@ def reinitialize_ollama_model(model_name: str, base_url: str = "http://localhost
 
 
 OLLAMA_BASE_URL = "http://localhost:11434"
+OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "https://api.anthropic.com")
+# Anthropic API version header; the value anthropic SDK 2.6.0 sent (anthropic/_constants.py).
+ANTHROPIC_API_VERSION = "2026-10-21"
 
 
 # ---------------------------------------------------------------------------
@@ -106,12 +111,15 @@ class Usage:
     output_tokens:       every generated token, reasoning/thinking included (what is billed).
     reasoning_tokens:    the part of output_tokens spent on reasoning, where reported.
     cached_input_tokens: the part of input_tokens read from a prompt cache, where reported.
+    cache_write_tokens:  the part of input_tokens written to a prompt cache (Anthropic only;
+                         priced differently from other input).
     Counts use each provider's own tokenizer, so they do not compare across model families.
     """
     input_tokens: Optional[int] = None
     output_tokens: Optional[int] = None
     reasoning_tokens: Optional[int] = None
     cached_input_tokens: Optional[int] = None
+    cache_write_tokens: Optional[int] = None
 
     @property
     def total_tokens(self) -> Optional[int]:
@@ -122,22 +130,24 @@ class Usage:
         return Usage(_sum_known(self.input_tokens, other.input_tokens),
                      _sum_known(self.output_tokens, other.output_tokens),
                      _sum_known(self.reasoning_tokens, other.reasoning_tokens),
-                     _sum_known(self.cached_input_tokens, other.cached_input_tokens))
+                     _sum_known(self.cached_input_tokens, other.cached_input_tokens),
+                     _sum_known(self.cache_write_tokens, other.cache_write_tokens))
 
     def to_dict(self) -> dict:
-        """camelCase dict for the meta sidecar and results.json; unreported fields are null."""
+        """camelCase dict for results.json and the token report; unreported fields are null."""
         return {"inputTokens": self.input_tokens, "outputTokens": self.output_tokens,
                 "reasoningTokens": self.reasoning_tokens, "cachedInputTokens": self.cached_input_tokens,
-                "totalTokens": self.total_tokens}
+                "cacheWriteTokens": self.cache_write_tokens, "totalTokens": self.total_tokens}
 
 
 @dataclass(frozen=True)
 class ModelResponse:
-    """What generate() returns for one model call.
+    """One model reply, parsed from the provider's JSON body (live, or later from the call log).
 
     usage is normalized (see Usage). provider_usage is the provider's own usage record,
-    unchanged, so nothing reported is lost. provider_timing holds server-side timings in
-    seconds under provider-neutral names (only Ollama reports them; empty otherwise).
+    unchanged. provider_timing holds server-side timings in seconds under provider-neutral
+    names (only Ollama reports them; empty otherwise). served_model is the model the
+    provider says answered (the reply's "model" field), which can differ from the name asked for.
     """
     text: str
     complete: bool = True
@@ -145,13 +155,30 @@ class ModelResponse:
     usage: Usage = Usage()
     provider_usage: dict = field(default_factory=dict)
     provider_timing: dict = field(default_factory=dict)
+    served_model: Optional[str] = None
 
 
 @dataclass(frozen=True)
 class CallOptions:
-    """Per-call settings for generate(). None means 'use the default'."""
-    timeout: Optional[int] = None        # seconds; None = models.json value (Ollama only)
+    """Per-call settings for generate(). None means 'use the default'.
+
+    log_meta is the caller's metadata for the call-log record (run id, output file,
+    attempt, ...); providers add the provider, model, request settings and send time."""
+    timeout: Optional[int] = None        # seconds; None = models.json value
     temperature: Optional[float] = None  # sampling temperature; None = the model's default
+    log_meta: Mapping = field(default_factory=dict)
+
+
+def _completion(label: str, content: str, reason: Optional[str], complete_reason: str) -> tuple:
+    """(text, complete, incomplete_reason) from a reply."""
+    logger.debug(f"{label} response length: {len(content)}")
+    complete = reason == complete_reason
+    return content, complete, reason if not complete else None
+
+
+def _detail(raw: dict, group: str, name: str) -> Optional[int]:
+    """raw[group][name], or None when the group or field is absent."""
+    return (raw.get(group) or {}).get(name)
 
 
 # ---------------------------------------------------------------------------
@@ -176,135 +203,45 @@ def _ollama_payload(model_name: str, prompt: str, temperature: Optional[float]) 
     return {"model": model_name, "prompt": prompt, "stream": False, "shift": False, "options": options}
 
 
-def _post_ollama(payload: dict, timeout: int) -> dict:
-    """POST a JSON payload to Ollama's /api/generate and return the decoded JSON reply."""
-    req = urllib.request.Request(
-        f"{OLLAMA_BASE_URL}/api/generate",
-        data=json.dumps(payload).encode('utf-8'),
-        headers={"Content-Type": "application/json"}
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as response:
-        return json.loads(response.read().decode('utf-8'))
-
-
 # Ollama reply fields that are usage or timing (durations are in nanoseconds).
 OLLAMA_USAGE_FIELDS = ("prompt_eval_count", "eval_count", "total_duration", "load_duration",
                        "prompt_eval_duration", "eval_duration")
 # Ollama duration field -> provider-neutral timing name (seconds).
 OLLAMA_TIMING_NAMES = {"total_duration": "serverSeconds", "load_duration": "loadSeconds",
                        "prompt_eval_duration": "promptEvalSeconds", "eval_duration": "evalSeconds"}
-# Server-side timing names a ModelResponse can carry; null in the sidecar when not reported.
+# Server-side timing names a ModelResponse can carry; null in results.json when not reported.
 SERVER_TIMING_FIELDS = tuple(OLLAMA_TIMING_NAMES.values())
 
 
-def _ollama_result(result: dict) -> ModelResponse:
+def ollama_response(result: dict) -> ModelResponse:
     """ModelResponse from an Ollama reply. eval_count includes any thinking tokens; Ollama
     does not report them apart, so reasoning_tokens stays None."""
     if "response" not in result:
         raise ValueError(f"Unexpected Ollama response: {result}")
-    logger.debug(f"Ollama response length: {len(result['response'])}")
     done_reason = result.get("done_reason", "stop")
-    complete = done_reason == "stop"
     raw = {name: result[name] for name in OLLAMA_USAGE_FIELDS if name in result}
     timing = {OLLAMA_TIMING_NAMES[name]: round(raw[name] / 1e9, 3) for name in OLLAMA_TIMING_NAMES if name in raw}
-    return ModelResponse(result["response"], complete, done_reason if not complete else None,
-                         Usage(raw.get("prompt_eval_count"), raw.get("eval_count")), raw, timing)
-
-
-def _raise_for_url_error(error: urllib.error.URLError, model_name: str, timeout: int):
-    """Turn a urllib error into TimeoutError (socket timeout) or ConnectionError."""
-    # urllib wraps socket.timeout in URLError; surface it as TimeoutError
-    if isinstance(error.reason, TimeoutError):
-        logger.error(f"Ollama request timed out after {timeout}s for {model_name}")
-        raise TimeoutError(f"Ollama request timed out after {timeout}s") from error
-    logger.error(f"Cannot connect to Ollama at {OLLAMA_BASE_URL}")
-    print_error("providers", f"Cannot connect to Ollama at {OLLAMA_BASE_URL}\nIs Ollama running? Try: ollama serve")
-    raise ConnectionError(f"Cannot reach Ollama at {OLLAMA_BASE_URL}: {error}")
-
-
-def invoke_ollama(model_name: str, prompt: str, timeout: int = 600, temperature: Optional[float] = None) -> ModelResponse:
-    """
-    Invoke Ollama model via HTTP API.
-
-    Args:
-        model_name: Model name (e.g., "llama3.1:8b")
-        prompt: Prompt text to send
-        timeout: Request timeout in seconds (default 600)
-        temperature: Sampling temperature; None uses the model's default
-
-    Returns:
-        ModelResponse (text, completion status, usage, server timings)
-
-    Raises:
-        TimeoutError: If the request times out
-        ConnectionError: If cannot connect to Ollama
-        ValueError: If Ollama returns an error
-    """
-    try:
-        logger.debug(f"Ollama HTTP POST to {OLLAMA_BASE_URL}/api/generate (timeout={timeout}s)")
-        logger.debug(f"Model: {model_name}, Prompt length: {len(prompt)}, Temperature: {temperature}")
-        return _ollama_result(_post_ollama(_ollama_payload(model_name, prompt, temperature), timeout))
-    except urllib.error.URLError as e:
-        _raise_for_url_error(e, model_name, timeout)
-    except json.JSONDecodeError as e:
-        logger.error("Invalid JSON response from Ollama")
-        raise ValueError(f"Ollama returned invalid JSON: {e}")
-    except Exception as e:
-        logger.error(f"Error invoking Ollama: {type(e).__name__}: {e}")
-        print_error("providers", f"{type(e).__name__}: {e}")
-        raise
+    return ModelResponse(*_completion("Ollama", result["response"], done_reason, "stop"),
+                         Usage(raw.get("prompt_eval_count"), raw.get("eval_count")), raw, timing,
+                         result.get("model"))
 
 
 # ---------------------------------------------------------------------------
-# Cloud SDKs (OpenAI, Anthropic)
+# OpenAI and Anthropic (HTTP APIs)
 # ---------------------------------------------------------------------------
 
 def temperature_kwargs(temperature: Optional[float]) -> dict:
-    """SDK keyword arguments for a temperature: {} when None so the model default applies."""
+    """Request-body fields for a temperature: {} when None so the model default applies."""
     return {} if temperature is None else {"temperature": temperature}
 
 
-def _sdk_client(package: str, class_name: str, label: str, env_var: str):
-    """Import an SDK, check its API key environment variable, and return a client."""
-    try:
-        client_class = getattr(importlib.import_module(package), class_name)
-    except ImportError:
-        logger.error(f"{package} package not installed. Install with: pip install {package}")
-        raise ImportError(f"{package} package required for {label} models")
+def _api_key(env_var: str) -> str:
+    """The API key in environment variable env_var; ValueError if it is not set."""
     api_key = os.getenv(env_var)
     if not api_key:
         logger.error(f"{env_var} environment variable not set")
         raise ValueError(f"{env_var} environment variable not set")
-    return client_class(api_key=api_key)
-
-
-def _call_sdk(label: str, model_name: str, prompt: str, request: Callable[[], ModelResponse]) -> ModelResponse:
-    """Run one SDK request with shared debug logging and error reporting."""
-    try:
-        logger.debug(f"{label} API call for {model_name}")
-        logger.debug(f"Prompt length: {len(prompt)}")
-        return request()
-    except Exception as e:
-        logger.error(f"Error invoking {label}: {type(e).__name__}: {e}")
-        print_error("providers", f"{type(e).__name__}: {e}")
-        raise
-
-
-def _completion(label: str, content: str, reason: str, complete_reason: str) -> tuple:
-    """(text, complete, incomplete_reason) from an SDK reply."""
-    logger.debug(f"{label} response length: {len(content)}")
-    complete = reason == complete_reason
-    return content, complete, reason if not complete else None
-
-
-def _raw_usage(sdk_usage) -> dict:
-    """The SDK's usage object as a plain dict (empty if the reply had none)."""
-    return sdk_usage.model_dump(mode="json") if sdk_usage is not None else {}
-
-
-def _detail(raw: dict, group: str, name: str) -> Optional[int]:
-    """raw[group][name], or None when the group or field is absent."""
-    return (raw.get(group) or {}).get(name)
+    return api_key
 
 
 def openai_usage(raw: dict) -> Usage:
@@ -317,112 +254,210 @@ def openai_usage(raw: dict) -> Usage:
 def anthropic_usage(raw: dict) -> Usage:
     """Normalize Anthropic usage. input_tokens excludes cache reads and writes, so they are
     added to make input_tokens the whole prompt; output_tokens already includes thinking."""
-    cache_read = raw.get("cache_read_input_tokens")
-    return Usage(_sum_known(raw.get("input_tokens"), cache_read, raw.get("cache_creation_input_tokens")),
-                 raw.get("output_tokens"), _detail(raw, "output_tokens_details", "thinking_tokens"), cache_read)
+    cache_read, cache_write = raw.get("cache_read_input_tokens"), raw.get("cache_creation_input_tokens")
+    return Usage(_sum_known(raw.get("input_tokens"), cache_read, cache_write),
+                 raw.get("output_tokens"), _detail(raw, "output_tokens_details", "thinking_tokens"),
+                 cache_read, cache_write)
 
 
-def _openai_send(client, model_name: str, prompt: str, extra: dict) -> ModelResponse:
-    response = client.chat.completions.create(
-        model=model_name,
-        messages=[{"role": "user", "content": prompt}],
-        max_completion_tokens=get_max_output_tokens(),  # max_tokens is deprecated; counts reasoning tokens
-        timeout=600,
-        **extra
-    )
-    choice = response.choices[0]
-    raw = _raw_usage(response.usage)
-    return ModelResponse(*_completion("OpenAI", choice.message.content, choice.finish_reason, "stop"),
-                         openai_usage(raw), raw)
+def _openai_headers() -> dict:
+    """Request headers for the OpenAI API, with the optional organization/project headers
+    the openai SDK also sends when OPENAI_ORG_ID / OPENAI_PROJECT_ID are set."""
+    headers = {"Authorization": f"Bearer {_api_key('OPENAI_API_KEY')}", "Content-Type": "application/json"}
+    for env_var, header in (("OPENAI_ORG_ID", "OpenAI-Organization"), ("OPENAI_PROJECT_ID", "OpenAI-Project")):
+        if os.getenv(env_var):
+            headers[header] = os.getenv(env_var)
+    return headers
 
 
-def anthropic_kwargs(model_name: str) -> dict:
-    """Extra messages.create arguments for a Claude model: output_config.effort if models.json sets one."""
+def _openai_payload(model_name: str, prompt: str, temperature: Optional[float]) -> dict:
+    """Chat Completions request body. max_completion_tokens (max_tokens is deprecated)
+    counts reasoning tokens too."""
+    return {"model": model_name, "messages": [{"role": "user", "content": prompt}],
+            "max_completion_tokens": get_max_output_tokens(), **temperature_kwargs(temperature)}
+
+
+def openai_response(body: dict) -> ModelResponse:
+    """ModelResponse from a Chat Completions reply. A refusal has null content; it is saved
+    as empty text, and the finish_reason marks it incomplete."""
+    choice = body["choices"][0]
+    raw = body.get("usage") or {}
+    content = choice.get("message", {}).get("content") or ""
+    return ModelResponse(*_completion("OpenAI", content, choice.get("finish_reason"), "stop"),
+                         openai_usage(raw), raw, served_model=body.get("model"))
+
+
+def _anthropic_headers() -> dict:
+    return {"x-api-key": _api_key("ANTHROPIC_API_KEY"), "anthropic-version": ANTHROPIC_API_VERSION,
+            "Content-Type": "application/json"}
+
+
+def _anthropic_payload(model_name: str, prompt: str, temperature: Optional[float]) -> dict:
+    """Messages request body.
+
+    No sampling parameters are sent: since Anthropic API version 2026-10-21, temperature/
+    top_p/top_k return a 400 on every Claude model; invoke_anthropic refuses a temperature
+    before we get here. Source: https://platform.claude.com/docs/en/api/migration-2026-10-21
+    output_config.effort is sent only if models.json sets "effort" for the model.
+    max_tokens is the shared cap; thinking counts against it."""
+    payload = {"model": model_name, "max_tokens": get_max_output_tokens(),
+               "messages": [{"role": "user", "content": prompt}]}
     effort = get_model_effort(model_name)
-    return {"output_config": {"effort": effort}} if effort else {}
+    if effort:
+        payload["output_config"] = {"effort": effort}
+    return payload
 
 
-def _anthropic_send(client, model_name: str, prompt: str, extra: dict) -> ModelResponse:
-    # No sampling parameters are sent: since Anthropic API version 2026-10-21 (the
-    # default from anthropic SDK 2.x), temperature/top_p/top_k return a 400 on every
-    # Claude model, and anthropic 2.6.0's messages.create has no temperature
-    # argument. invoke_anthropic refuses a temperature before we get here.
-    # Source: https://platform.claude.com/docs/en/api/migration-2026-10-21
-    #
-    # Claude 5.5 models think by default, so content can start with a "thinking"
-    # block; only "text" blocks are the answer. Server-side refusal fallbacks are
-    # deliberately NOT enabled: they would let a different model answer under this
-    # model's name, mislabelling experiment data. A refusal is saved as incomplete
-    # (stop_reason "refusal") instead.
-    response = client.messages.create(
-        model=model_name,
-        max_tokens=get_max_output_tokens(),  # shared cap; thinking counts against it
-        messages=[{"role": "user", "content": prompt}],
-        **extra
-    )
-    text = "".join(block.text for block in response.content if block.type == "text")
-    raw = _raw_usage(response.usage)
-    return ModelResponse(*_completion("Anthropic", text, response.stop_reason, "end_turn"),
-                         anthropic_usage(raw), raw)
+def anthropic_response(body: dict) -> ModelResponse:
+    """ModelResponse from a Messages reply.
 
+    Claude 5.5 models think by default, so content can start with a "thinking" block; only
+    "text" blocks are the answer. Server-side refusal fallbacks are deliberately NOT enabled:
+    they would let a different model answer under this model's name, mislabelling experiment
+    data. A refusal is saved as incomplete (stop_reason "refusal") instead."""
+    text = "".join(block.get("text", "") for block in body.get("content", []) if block.get("type") == "text")
+    raw = body.get("usage") or {}
+    return ModelResponse(*_completion("Anthropic", text, body.get("stop_reason"), "end_turn"),
+                         anthropic_usage(raw), raw, served_model=body.get("model"))
+
+
+# ---------------------------------------------------------------------------
+# Sending a request through the call log
+# ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
-class SdkSpec:
-    """How to reach one cloud provider through its official SDK."""
-    label: str          # name used in messages, e.g. "OpenAI"
-    package: str        # pip/import name
-    class_name: str     # client class in that package
-    env_var: str        # environment variable holding the API key
-    send: Callable      # send(client, model_name, prompt, extra_kwargs) -> ModelResponse
+class ProviderSpec:
+    """How to call one provider's HTTP API and read its reply."""
+    name: str                                   # meta["provider"] in the call log
+    label: str                                  # name used in messages, e.g. "OpenAI"
+    url: str
+    headers: Callable[[], dict]
+    payload: Callable[[str, str, Optional[float]], dict]   # (model, prompt, temperature) -> body
+    parse: Callable[[dict], ModelResponse]                 # reply body -> ModelResponse
 
 
-OPENAI = SdkSpec("OpenAI", "openai", "OpenAI", "OPENAI_API_KEY", _openai_send)
-ANTHROPIC = SdkSpec("Anthropic", "anthropic", "Anthropic", "ANTHROPIC_API_KEY", _anthropic_send)
+OLLAMA = ProviderSpec("ollama", "Ollama", f"{OLLAMA_BASE_URL}/api/generate",
+                      lambda: {"Content-Type": "application/json"}, _ollama_payload, ollama_response)
+OPENAI = ProviderSpec("openai", "OpenAI", f"{OPENAI_BASE_URL}/chat/completions",
+                      _openai_headers, _openai_payload, openai_response)
+ANTHROPIC = ProviderSpec("anthropic", "Anthropic", f"{ANTHROPIC_BASE_URL}/v1/messages",
+                         _anthropic_headers, _anthropic_payload, anthropic_response)
+PROVIDERS = {spec.name: spec for spec in (OLLAMA, OPENAI, ANTHROPIC)}
+
+# HTTP retries for transient failures, as the openai and anthropic SDKs did before:
+# 408, 409, 429 and 5xx are retried twice, waiting retry-after (capped) or 0.5 s, 1 s.
+MAX_HTTP_TRIES = 3
+RETRYABLE_STATUS = {408, 409, 429}
+MAX_RETRY_WAIT_SECONDS = 60
 
 
-def _invoke_sdk(spec: SdkSpec, model_name: str, prompt: str, extra: dict) -> ModelResponse:
-    """Create the SDK client and send one prompt with the provider-specific extra arguments."""
-    client = _sdk_client(spec.package, spec.class_name, spec.label, spec.env_var)
-    return _call_sdk(spec.label, model_name, prompt, lambda: spec.send(client, model_name, prompt, extra))
+class ProviderHTTPError(RuntimeError):
+    """A provider answered with an HTTP error status (after any retries)."""
 
 
-def invoke_openai(model_name: str, prompt: str, temperature: Optional[float] = None) -> ModelResponse:
-    """Invoke an OpenAI model (e.g. "gpt-4") via the OpenAI SDK.
+def response_from_body(provider_name: str, body: dict) -> ModelResponse:
+    """Parse a provider's JSON reply (for example from the call log) into a ModelResponse."""
+    return PROVIDERS[provider_name].parse(body)
 
-    Returns a ModelResponse. Raises ValueError if
-    OPENAI_API_KEY is not set or the model fails. temperature None = model default.
+
+def _call_meta(spec: ProviderSpec, model_name: str, options: CallOptions, http_try: int) -> dict:
+    """The call-log metadata for one HTTP request: the caller's log_meta plus the provider,
+    the model asked for, the request settings, the HTTP try number and the send time."""
+    return {**options.log_meta, "provider": spec.name, "model": model_name, "temperature": options.temperature,
+            "effort": get_model_effort(model_name), "maxOutputTokens": get_max_output_tokens(),
+            "httpTry": http_try, "sentAt": now_iso()}
+
+
+def _should_retry(response) -> bool:
+    """True for a transient status; the server's x-should-retry header overrides."""
+    override = response.headers.get("x-should-retry")
+    if override in ("true", "false"):
+        return override == "true"
+    return response.status_code in RETRYABLE_STATUS or response.status_code >= 500
+
+
+def _retry_wait(response, http_try: int) -> float:
+    """Seconds to wait before the next try: retry-after if given (capped), else 0.5 s, 1 s, ..."""
+    try:
+        return min(float(response.headers.get("retry-after", "")), MAX_RETRY_WAIT_SECONDS)
+    except ValueError:
+        return 0.5 * 2 ** (http_try - 1)
+
+
+def _reply_json(spec: ProviderSpec, model_name: str, response) -> dict:
+    """The JSON body of a 200 reply; ValueError if it is not JSON."""
+    try:
+        return response.json()
+    except ValueError as error:
+        raise ValueError(f"{spec.label} returned invalid JSON for {model_name}: {error}") from error
+
+
+def _post(spec: ProviderSpec, model_name: str, payload: dict, options: CallOptions) -> dict:
+    """POST payload to the provider through the call log, retrying transient HTTP errors.
+    Returns the reply body; raises ProviderHTTPError for an error status that is not retried."""
+    for http_try in range(1, MAX_HTTP_TRIES + 1):
+        meta = _call_meta(spec, model_name, options, http_try)
+        logger.debug(f"{spec.label} HTTP POST to {spec.url} for {model_name} (try {http_try}, timeout={options.timeout}s)")
+        response = logged_post(Post(meta, spec.url, spec.headers(), payload, options.timeout))
+        if response.status_code == 200:
+            return _reply_json(spec, model_name, response)
+        if http_try < MAX_HTTP_TRIES and _should_retry(response):
+            wait = _retry_wait(response, http_try)
+            logger.warning(f"{spec.label} HTTP {response.status_code} for {model_name}; retrying in {wait:.1f}s")
+            time.sleep(wait)
+            continue
+        raise ProviderHTTPError(f"{spec.label} returned HTTP {response.status_code} for {model_name}: "
+                                f"{response.text[:500]}")
+
+
+def _send(spec: ProviderSpec, model_name: str, prompt: str, options: CallOptions) -> ModelResponse:
+    """Build the request for spec, send it through the call log, and parse the reply."""
+    logger.debug(f"Model: {model_name}, Prompt length: {len(prompt)}, Temperature: {options.temperature}")
+    return spec.parse(_post(spec, model_name, spec.payload(model_name, prompt, options.temperature), options))
+
+
+def invoke_ollama(model_name: str, prompt: str, options: CallOptions) -> ModelResponse:
     """
-    return _invoke_sdk(OPENAI, model_name, prompt, temperature_kwargs(temperature))
+    Invoke an Ollama model (e.g. "llama3.1:8b") via its HTTP API.
+
+    Raises:
+        TimeoutError: If the request times out
+        ConnectionError: If cannot connect to Ollama
+        ValueError: If Ollama returns something other than a generation
+    """
+    try:
+        return _send(OLLAMA, model_name, prompt, options)
+    except ConnectionError:
+        logger.error(f"Cannot connect to Ollama at {OLLAMA_BASE_URL}")
+        print_error("providers", f"Cannot connect to Ollama at {OLLAMA_BASE_URL}\nIs Ollama running? Try: ollama serve")
+        raise
 
 
-def invoke_anthropic(model_name: str, prompt: str, temperature: Optional[float] = None) -> ModelResponse:
-    """Invoke an Anthropic model (e.g. "claude-haiku-4-5") via the Anthropic SDK.
+def invoke_openai(model_name: str, prompt: str, options: CallOptions) -> ModelResponse:
+    """Invoke an OpenAI model (e.g. "gpt-4") via the Chat Completions API.
+    Raises ValueError if OPENAI_API_KEY is not set. temperature None = model default."""
+    return _send(OPENAI, model_name, prompt, options)
 
-    Returns a ModelResponse. Raises ValueError if
-    ANTHROPIC_API_KEY is not set or the model fails.
 
-    temperature must be None: Claude models no longer accept sampling parameters
-    (see _anthropic_send). A value is refused loudly rather than dropped, so a run
+def invoke_anthropic(model_name: str, prompt: str, options: CallOptions) -> ModelResponse:
+    """Invoke an Anthropic model (e.g. "claude-haiku-4-5") via the Messages API.
+    Raises ValueError if ANTHROPIC_API_KEY is not set.
+
+    options.temperature must be None: Claude models no longer accept sampling parameters
+    (see _anthropic_payload). A value is refused loudly rather than dropped, so a run
     can never be labelled with a temperature the model did not use.
     """
-    if temperature is not None:
+    if options.temperature is not None:
         raise ValueError(
-            f"Anthropic model {model_name} cannot be sent temperature={temperature}: the Anthropic API "
+            f"Anthropic model {model_name} cannot be sent temperature={options.temperature}: the Anthropic API "
             "rejects temperature on every Claude model (API version 2026-10-21). "
             "Set \"supports_temperature\": false for \"anthropic\" in models.json.")
-    return _invoke_sdk(ANTHROPIC, model_name, prompt, anthropic_kwargs(model_name))
+    return _send(ANTHROPIC, model_name, prompt, options)
 
 
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
-
-def _invoke(provider, model_name: str, prompt: str, options: CallOptions) -> ModelResponse:
-    """Call a provider; only Ollama takes the timeout (the SDKs handle their own)."""
-    if provider is invoke_ollama:
-        return invoke_ollama(model_name, prompt, timeout=options.timeout, temperature=options.temperature)
-    return provider(model_name, prompt, temperature=options.temperature)
-
 
 def _report_generation_failure(model_name: str, error: Exception) -> None:
     """Log/print a failed generation. Timeouts are left to the caller's retry logic."""
@@ -439,23 +474,25 @@ def _report_generation_failure(model_name: str, error: Exception) -> None:
 def generate(model_name: str, prompt: str, provider=None, options: Optional[CallOptions] = None) -> ModelResponse:
     """
     Invoke LLM with prompt and return a ModelResponse: text, whether the response is
-    complete (and why not), normalized token usage, and the provider's raw usage/timings.
+    complete (and why not), normalized token usage, the provider's raw usage/timings and
+    the model that answered. Every HTTP request is recorded in the call log (MongoDB).
 
-    For Ollama models the per-model timeout from models.json is used (default 600s)
-    unless overridden by options.timeout. OpenAI and Anthropic providers use their
-    own internal timeout handling. options.temperature is sent to every provider
-    (None = the model's default).
+    The per-model timeout from models.json is used (default 600s) unless overridden by
+    options.timeout; it applies to every provider. options.temperature is sent to every
+    provider (None = the model's default). options.log_meta goes into the call-log records.
 
     Args:
         model_name: Name of the model to invoke
         prompt: Prompt text to send to the model
         provider: Optional pre-computed provider function
-        options: CallOptions(timeout, temperature); None = all defaults
+        options: CallOptions(timeout, temperature, log_meta); None = all defaults
 
     Raises:
-        TimeoutError: If an Ollama request times out
+        TimeoutError: If a request times out
         ConnectionError: If cannot reach model service
-        ValueError: If model fails or API key missing
+        ValueError: If API key missing or the reply is malformed
+        ProviderHTTPError: If the provider answers with an HTTP error status
+        call_log.CallLogUnavailable: If the call could not be recorded in MongoDB
     """
     options = options or CallOptions()
     timeout = options.timeout if options.timeout is not None else get_model_timeout(model_name)
@@ -471,7 +508,7 @@ def generate(model_name: str, prompt: str, provider=None, options: Optional[Call
 
     try:
         logger.info(f"Invoking model {model_name}...")
-        response = _invoke(provider, model_name, prompt, CallOptions(timeout, options.temperature))
+        response = provider(model_name, prompt, CallOptions(timeout, options.temperature, options.log_meta))
         logger.info(f"Model response received ({len(response.text)} characters, usage {response.usage.to_dict()})")
         return response
     except KeyboardInterrupt:

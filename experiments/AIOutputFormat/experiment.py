@@ -2,11 +2,14 @@
 """Run prompts through LLMs in batch and save each response as an output file in results/.
 
 Loops model -> experiment -> temperature -> prompt file -> format -> iteration.
-See README.md for the command-line parameters. Interactive input lives in
-experiment_prompts.py; output naming, resume scanning and saved run settings
-in experiment_files.py; the run manifest and progress log (runs/) in run_manifest.py.
+Every model call (request, full reply, timing) is recorded in the MongoDB call log
+(call_log.py); the run does not start without it. See README.md for the command-line
+parameters. Interactive input lives in experiment_prompts.py; output naming, resume
+scanning and saved run settings in experiment_files.py; the run manifest and progress
+log (runs/) in run_manifest.py.
 """
 
+import json
 import logging
 import sys
 import time
@@ -17,19 +20,19 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import click
 
+from call_log import TEST_ROUTINE, CallLogUnavailable, ensure_call_log
 from config import (VALID_FORMATS, get_available_models, get_format_instruction,
-                    get_model_effort, get_model_timeout, model_supports_temperature, parse_temperature,
+                    get_model_timeout, model_supports_temperature, parse_temperature,
                     resolve_model_name)
 from ollama_service import ensure_ollama_running
-from providers import (SERVER_TIMING_FIELDS, CallOptions, ModelResponse, Usage, generate, get_provider,
-                       invoke_ollama, reinitialize_ollama_model)
+from providers import CallOptions, ModelResponse, generate, get_provider, invoke_ollama, reinitialize_ollama_model
 from utils import format_error
-from experiment_files import (OutputKey, write_meta_sidecar, RunSettings, find_completed_iterations, generate_filename,
+from experiment_files import (OutputKey, RunSettings, find_completed_iterations, generate_filename,
                               get_first_iteration_timestamp, hardness_code_for, hardness_for_code, iter_series,
                               load_run_config, normalize_hardness,
                               mark_run_completed, normalize_formats, run_config_dict, save_run_config,
                               temperature_tag)
-from run_manifest import ProgressLog, build_items, item_id, new_run_id, write_manifest
+from run_manifest import RUNS_DIR, ProgressLog, build_items, item_id, new_run_id, write_manifest
 from experiment_prompts import (ask_hardness, ask_iterations, ask_models, ask_temperatures, confirm_or_assume,
                                 nothing_specified, present_model_access_report, previous_value,
                                 prompt_for_format, prompt_for_multiple, require, show_previous_config,
@@ -59,6 +62,7 @@ class RunContext:
     resume_mode: bool = False
     format_instructions: Dict[Tuple[str, str], str] = field(default_factory=dict)  # cache: (format, hardness) -> instruction
     progress: Optional[ProgressLog] = None  # runs/<run id>.progress.log; None when not recording
+    run_id: Optional[str] = None            # manifest run id; testRunId in the call log
 
 
 def check_model_access_times(models_to_check: List[str]) -> Dict[str, Optional[float]]:
@@ -85,8 +89,10 @@ def check_model_access_times(models_to_check: List[str]) -> Dict[str, Optional[f
             start = time.time()
             provider = get_provider(actual_model)
 
-            # Quick test invoke to ensure it's responsive (with 10 second timeout)
-            response, _, _ = generate(actual_model, "test", provider=provider, options=CallOptions(timeout=10))
+            # Quick test invoke to ensure it's responsive (with 10 second timeout); recorded in
+            # the call log as an access check, not a trial
+            generate(actual_model, "test", provider=provider,
+                     options=CallOptions(timeout=10, log_meta={"testRoutine": TEST_ROUTINE, "purpose": "access-check"}))
             elapsed = time.time() - start
 
             access_times[model] = elapsed
@@ -139,69 +145,21 @@ class FormatResult:
     timed_out: bool = False                  # True if a generation exhausted all timeout retries
 
 
-def now_iso() -> str:
-    """Local wall-clock time with UTC offset, e.g. 2026-11-09T14:03:07.123-05:00."""
-    return datetime.now().astimezone().isoformat(timespec="milliseconds")
-
-
-@dataclass
-class Attempt:
-    """One model call within a trial: when it started, how long it took, how it ended."""
-    number: int                  # 1-based attempt number
-    started_at: str = field(default_factory=now_iso)
-    outcome: str = "error"       # "ok", "timeout" or "error"
-    wall_seconds: Optional[float] = None
-    response: Optional[ModelResponse] = None  # set when outcome is "ok"
-
-    def to_dict(self) -> dict:
-        """Sidecar record. providerUsage/providerTiming are the provider's own figures, unchanged."""
-        response = self.response
-        return {"attempt": self.number, "outcome": self.outcome, "startedAt": self.started_at,
-                "wallSeconds": self.wall_seconds,
-                "usage": response.usage.to_dict() if response else None,
-                "providerUsage": response.provider_usage if response else None,
-                "providerTiming": response.provider_timing if response else None}
-
-
 @dataclass
 class Generation:
-    """Outcome of one generate_with_retries call (one trial), with every attempt it took."""
+    """Outcome of one generate_with_retries call (one trial). Usage, timing and the full
+    reply of every attempt are in the call log, not here."""
     output: Optional[str] = None
     response_complete: bool = True
     incomplete_reason: Optional[str] = None
     failed: bool = False       # a non-timeout error occurred (not retried)
     timed_out: bool = False    # at least one attempt timed out
     saved_file: Optional[Tuple[str, bool]] = None  # (filename, has_non_ascii) once written
-    attempts: List[Attempt] = field(default_factory=list)
-    started_at: str = field(default_factory=now_iso)
-    finished_at: Optional[str] = None
-    wall_seconds: Optional[float] = None  # first attempt's start to the end of the last, retry waits included
-    _clock_start: float = field(default_factory=time.monotonic, repr=False)
 
     @property
     def retries_exhausted(self) -> bool:
         """Timed out and never produced output: the model should be skipped."""
         return self.timed_out and self.output is None
-
-    def finish(self) -> None:
-        """Record the trial's end time and total wall time."""
-        self.finished_at = now_iso()
-        self.wall_seconds = round(time.monotonic() - self._clock_start, 3)
-
-    @property
-    def usage(self) -> Usage:
-        """Tokens spent over all attempts (failed ones report none, so only time counts for them)."""
-        return sum((a.response.usage for a in self.attempts if a.response), Usage())
-
-    def timing_dict(self) -> dict:
-        """Normalized timing for the sidecar and results.json. Server timings come from the
-        final attempt and are null for providers that do not report them (OpenAI, Anthropic)."""
-        final = self.attempts[-1].response if self.attempts and self.attempts[-1].response else None
-        server = final.provider_timing if final else {}
-        timing = {"startedAt": self.started_at, "finishedAt": self.finished_at,
-                  "wallSeconds": self.wall_seconds, "attemptCount": len(self.attempts)}
-        timing.update({name: server.get(name) for name in SERVER_TIMING_FIELDS})
-        return timing
 
 
 def resolve_resume_state(job: FormatJob, run: RunContext) -> Tuple[Dict[int, tuple], str]:
@@ -258,45 +216,64 @@ def _handle_timeout(job: FormatJob, iteration: int, attempt: int) -> None:
         reinitialize_ollama_model(model)
 
 
-def timed_attempt(job: FormatJob, prompt: str, number: int, result: Generation) -> ModelResponse:
-    """Make one model call, recording it in result.attempts with its outcome and wall time
-    (also when it raises). Returns the ModelResponse; exceptions propagate."""
-    attempt = Attempt(number)
-    result.attempts.append(attempt)
-    clock_start = time.monotonic()
-    try:
-        attempt.response = generate(job.key.model, prompt, provider=job.provider,
-                                    options=CallOptions(temperature=job.temperature))
-        attempt.outcome = "ok"
-        return attempt.response
-    except TimeoutError:
-        attempt.outcome = "timeout"
-        raise
-    finally:
-        attempt.wall_seconds = round(time.monotonic() - clock_start, 3)
+@dataclass
+class PreparedJob:
+    """A FormatJob ready to run: its full prompt and the timestamp its output files share."""
+    job: FormatJob
+    run: RunContext
+    prompt: str
+    timestamp: str
 
 
-def generate_with_retries(job: FormatJob, prompt: str, iteration: int) -> Generation:
-    """Call the model, retrying (after reinitializing) on timeouts only. The Generation
-    records every attempt and the trial's total time, including retries and the waits
-    between them.
+@dataclass
+class TrialCall:
+    """Everything needed to call the model for one trial: the job, the prompt, and the
+    call-log metadata naming the trial (see trial_log_meta)."""
+    job: FormatJob
+    prompt: str
+    log_meta: dict
 
-    Ctrl-C exits the program. Any other error ends this iteration without retry.
+    @property
+    def iteration(self) -> int:
+        return self.log_meta["iteration"]
+
+
+def trial_log_meta(prepared: PreparedJob, filename: str, iteration: int) -> dict:
+    """Call-log metadata identifying the trial a call belongs to. outputFile (the output
+    file's stem) is how summarize.py finds a trial's calls; testRunId is the run manifest id."""
+    key = prepared.job.key
+    return {"testRoutine": TEST_ROUTINE, "purpose": "trial", "testRunId": prepared.run.run_id,
+            "testId": item_id(key, prepared.job.temp_tag, iteration), "outputFile": Path(filename).stem,
+            "experiment": key.experiment, "prompt": key.prompt_name, "format": key.format_type,
+            "formatHardness": hardness_for_code(key.hardness_code), "iteration": iteration}
+
+
+def call_model(call: TrialCall, attempt: int) -> ModelResponse:
+    """Make one model call (one attempt); the call log records it. Exceptions propagate."""
+    job = call.job
+    return generate(job.key.model, call.prompt, provider=job.provider,
+                    options=CallOptions(temperature=job.temperature, log_meta={**call.log_meta, "attempt": attempt}))
+
+
+def generate_with_retries(call: TrialCall) -> Generation:
+    """Call the model, retrying (after reinitializing) on timeouts only. Each attempt is
+    recorded in the call log with its attempt number.
+
+    Ctrl-C exits the program. CallLogUnavailable propagates (the run must stop). Any other
+    error ends this iteration without retry.
     """
     result = Generation()
-    try:
-        run_attempts(job, prompt, iteration, result)
-    finally:
-        result.finish()
+    run_attempts(call, result)
     return result
 
 
-def run_attempts(job: FormatJob, prompt: str, iteration: int, result: Generation) -> None:
+def run_attempts(call: TrialCall, result: Generation) -> None:
     """The retry loop of generate_with_retries; fills in result."""
+    job, iteration = call.job, call.iteration
     for attempt in range(1, MAX_GENERATION_RETRIES + 2):
         try:
             logger.debug(f"Calling generate() for {job.key.model} (attempt {attempt}/{MAX_GENERATION_RETRIES + 1})")
-            response = timed_attempt(job, prompt, attempt, result)
+            response = call_model(call, attempt)
             result.output, result.response_complete, result.incomplete_reason = (
                 response.text, response.complete, response.incomplete_reason)
             result.failed = result.timed_out = False
@@ -305,6 +282,8 @@ def run_attempts(job: FormatJob, prompt: str, iteration: int, result: Generation
             logger.warning("Processing interrupted by user")
             click.echo(format_error("experiment", "Processing cancelled by user"), err=True)
             sys.exit(1)
+        except CallLogUnavailable:
+            raise
         except TimeoutError:
             result.timed_out = True
             _handle_timeout(job, iteration, attempt)
@@ -315,8 +294,8 @@ def run_attempts(job: FormatJob, prompt: str, iteration: int, result: Generation
             return
 
 
-def save_output(filename: str, generation: Generation, effort: Optional[str] = None) -> Optional[Tuple[str, bool]]:
-    """Write one output file plus its meta sidecar.
+def save_output(filename: str, generation: Generation) -> Optional[Tuple[str, bool]]:
+    """Write one output file (the response text; everything else about the call is in the call log).
 
     Returns (filename, has_non_ascii), or None if the file already exists (never overwritten).
     """
@@ -328,7 +307,6 @@ def save_output(filename: str, generation: Generation, effort: Optional[str] = N
     logger.debug(f"Writing output to {output_path}")
     with open(output_path, 'w', encoding='utf-8') as f:  # UTF-8 handles any Unicode characters
         f.write(generation.output)
-    write_meta_sidecar(filename, generation, effort)
 
     has_non_ascii = any(ord(char) > 127 for char in generation.output)
     logger.info(f"Saved (with non-ASCII): {output_path}" if has_non_ascii else f"Saved: {output_path}")
@@ -347,14 +325,16 @@ def pending_iterations(completed: Dict[int, tuple], iterations: int) -> List[int
     return [i for i in range(1, iterations + 1) if i not in completed]
 
 
-def run_iteration(job: FormatJob, prompt: str, iteration: int, timestamp: str) -> Generation:
-    """Generate one output and save it. Returns the Generation (saved_file set if written)."""
-    generation = generate_with_retries(job, prompt, iteration)
+def run_iteration(prepared: PreparedJob, iteration: int) -> Generation:
+    """Generate one output and save it. Returns the Generation (saved_file set if written).
+    The output filename is fixed before the call so the call-log records can name it."""
+    job = prepared.job
+    filename = generate_filename(prepared.timestamp, job.key, job.temp_tag, iteration)
+    generation = generate_with_retries(TrialCall(job, prepared.prompt, trial_log_meta(prepared, filename, iteration)))
     if generation.retries_exhausted or generation.failed:
         return generation  # nothing to save
     logger.debug(f"Generated output, length: {len(generation.output)} characters")
-    filename = generate_filename(timestamp, job.key, job.temp_tag, iteration)
-    generation.saved_file = save_output(filename, generation, get_model_effort(job.key.model))
+    generation.saved_file = save_output(filename, generation)
     return generation
 
 
@@ -390,11 +370,11 @@ def process_format(job: FormatJob, run: RunContext) -> FormatResult:
     if not pending:
         return FormatResult([], timestamp)
 
-    prompt = build_prompt(job, run)
+    prepared = PreparedJob(job, run, build_prompt(job, run), timestamp)
     result = FormatResult([], timestamp)
     for iteration in pending:
         report(f"Processing {progress_label(job)}, iteration {iteration}/{iterations}, format {format_type}...")
-        generation = run_iteration(job, prompt, iteration, timestamp)
+        generation = run_iteration(prepared, iteration)
         record_progress(run.progress, job, iteration, generation)
         if generation.retries_exhausted:
             result.timed_out = True
@@ -553,7 +533,8 @@ def load_prompt_files(prompts: tuple) -> Dict[str, str]:
     return cache
 
 
-def build_run_context(settings: RunSettings, resume_mode: bool, progress: Optional[ProgressLog] = None) -> RunContext:
+def build_run_context(settings: RunSettings, resume_mode: bool, progress: Optional[ProgressLog] = None,
+                      run_id: Optional[str] = None) -> RunContext:
     """RunContext with format instructions computed once per (format, hardness)."""
     logger.info(f"Formats to process: {', '.join(settings.formats)}")
     logger.info("Pre-computing format instructions...")
@@ -561,7 +542,7 @@ def build_run_context(settings: RunSettings, resume_mode: bool, progress: Option
                     for hardness in settings.format_hardness for fmt in settings.formats}
     logger.info(f"Cached {len(instructions)} format instruction(s)")
     return RunContext(iterations=settings.iterations, resume_mode=resume_mode,
-                      format_instructions=instructions, progress=progress)
+                      format_instructions=instructions, progress=progress, run_id=run_id)
 
 
 # ---------------------------------------------------------------------------
@@ -815,12 +796,12 @@ def print_final_summary(timed_out_models: set) -> None:
     logger.info("=" * 80)
 
 
-def start_manifest(settings: RunSettings, resume_mode: bool) -> ProgressLog:
+def start_manifest(settings: RunSettings, resume_mode: bool, run_id: str) -> ProgressLog:
     """Write the run manifest, save the settings as an unfinished run, and open the progress log."""
     config = run_config_dict(settings)
     items = build_items(config, resume_mode)
     present = sum(1 for item in items if item["present_at_start"])
-    manifest_path, log_path = write_manifest(new_run_id(), config, items)
+    manifest_path, log_path = write_manifest(run_id, config, items)
     save_run_config(settings, manifest=manifest_path.as_posix())
     progress = ProgressLog(log_path, total=len(items), done_at_start=present)
     progress.started(manifest_path)
@@ -847,8 +828,9 @@ def run_batch(settings: RunSettings, resume_mode: bool) -> None:
     line and the saved settings stay "completed": false, so the run shows as unfinished.
     """
     prompt_texts = load_prompt_files(settings.prompts)
-    progress = start_manifest(settings, resume_mode)
-    batch = Batch(settings, build_run_context(settings, resume_mode, progress), prompt_texts)
+    run_id = new_run_id()
+    progress = start_manifest(settings, resume_mode, run_id)
+    batch = Batch(settings, build_run_context(settings, resume_mode, progress, run_id), prompt_texts)
     logger.info("Pre-computing model temperature support...")
     try:
         for index, shortcut in enumerate(settings.models, 1):
@@ -858,6 +840,30 @@ def run_batch(settings: RunSettings, resume_mode: bool) -> None:
         raise
     finish_manifest(progress, batch.timed_out_models)
     print_final_summary(batch.timed_out_models)
+
+
+def save_unlogged_response(error: CallLogUnavailable) -> Optional[Path]:
+    """If a reply arrived but its call-log record could not be written, save the reply (status,
+    body and the call metadata; no request headers) to runs/unlogged-<output stem>-<time>.json
+    so a paid-for response is not lost. Returns the path, or None if there was no reply."""
+    response = error.unlogged_response
+    if response is None:
+        return None
+    RUNS_DIR.mkdir(exist_ok=True)
+    stem = error.meta.get("outputFile", "call")
+    path = RUNS_DIR / f"unlogged-{stem}-{datetime.now().strftime('%Y%m%d%H%M%S')}.json"
+    path.write_text(json.dumps({"meta": error.meta, "url": response.url, "response_code": response.status_code,
+                                "content": response.text}, indent=2, default=str), encoding="utf-8")
+    return path
+
+
+def stop_for_call_log(error: CallLogUnavailable) -> None:
+    """Report that the call log failed, save any unrecorded reply, and exit with status 1."""
+    report(f"Call log unavailable; stopping: {error}", logging.ERROR, err=True)
+    saved = save_unlogged_response(error)
+    if saved:
+        report(f"The reply whose record could not be written was saved to {saved.as_posix()}", logging.ERROR, err=True)
+    sys.exit(1)
 
 
 # ---------------------------------------------------------------------------
@@ -896,6 +902,10 @@ def main(**options):
     Logs experiment details and any encoding translations required.
     """
     settings = RunSettings(**options)
+    try:
+        ensure_call_log(echo=click.echo)  # no model is called unless its calls can be recorded
+    except CallLogUnavailable as e:
+        stop_for_call_log(e)
     previous_config = load_run_config()
     if previous_config and nothing_specified(settings):
         show_previous_config(previous_config)
@@ -908,6 +918,8 @@ def main(**options):
 
     try:
         run_batch(settings, resume_mode)
+    except CallLogUnavailable as e:  # progress log already ends RUN INTERRUPTED; settings stay unfinished
+        stop_for_call_log(e)
     except KeyboardInterrupt:
         logger.warning("Experiment interrupted by user")
         click.echo(format_error("experiment", "Experiment cancelled by user"), err=True)

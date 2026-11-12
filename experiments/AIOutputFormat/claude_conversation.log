@@ -554,3 +554,51 @@ CLAUDE: formats.json hard prompts rewritten. JSON: object with a single key "ite
 USER: Make all hard prompts explicit about code fencing, consistent with your suggestions. Implement the markdown suggestion.
 
 CLAUDE: Every hard prompt now states fencing. json and yml end with "Put the output in a fenced code block: a line containing only ```json (```yaml) before it, and a line containing only ``` after it." txt, txt1, md, csv and html end with "Do not put the output in a code block or use ``` anywhere." "codefenced" removed throughout; md no longer fenced. Checked: fenced JSON in the new shape parses with expected-parsing rules only. A direct parse_yaml call on fenced YAML gave YAML-Parse-Error-Fallback, but the real pipeline strips fences first (trial_loading.py:276 extract_code_block) and the rule occurs 0 times in the animals_2611 results, which include fenced hard YAML. README revision note extended.
+
+USER: Stop asking for permission on every sed command. / Yes, add the allow rules. / (Inline Python prompts too.)
+
+CLAUDE: Memory saved: inspect files with Read/Grep/Glob, and put scripts in scratchpad .py files instead of inline Python. Allow rules added to AI_Experiments/.claude/settings.local.json for read-only shell commands (commit 1b3cae1).
+
+USER: It's time for a major refactoring. When experiment.py runs, it should gather and save all of the data from the response. The logged_requests library in AI_Experiments handles this just fine. I believe this allows us to get rid of the sidecars, and to do better analysis of token spends.
+
+CLAUDE: Asked for access to c:/code/logged_requests (outside the project) and raised design points: MongoDB as a dependency for analysis, SDK calls becoming raw HTTP, linking records to output files, existing sidecars, cost reporting.
+
+USER: I've placed a copy of logged_requests.py in the current project folder. Is anything else required?
+
+CLAUDE: Read it. Missing packages (requests, pymongo, vcrpy, jsonpickle); MongoDB already running. Problems: API keys would be stored in plain text (logged kwargs and the pickled response hold the request headers); vcrmode defaults to True (cassettes with headers); a MongoDB insert failure loses a response already paid for.
+
+USER: 1 (a) [redact in the local copy]. 2. vcrmode=False. 3. If MongoDB isn't available, the experiment should not run at all, or should abort while saving current status. Delete the unused import. Assume (but verify) that MongoDB is running; start it up if it isn't. Leave the old data as-is; I'm going to archive it anyway. Stage 4: report tokens, but preserve sufficient data to run a calculator on it.
+
+CLAUDE: Done.
+- logged_requests.py redacts credential headers in what it logs, attaches the response to a failed insert (unlogged_response), and drops the unused import. Its record and VCR code are deduplicated.
+- New call_log.py:
+  - MongoDB check, plus `sc start MongoDB` and a 20 s wait if it is down.
+  - logged_post through loggedRequests (vcrmode=False, collection HTTP_logging.AIOutputFormat).
+  - Records for requests with no response.
+  - CallLogUnavailable.
+- providers.py:
+  - Ollama, OpenAI and Anthropic all go over HTTP through the call log; the SDKs are no longer used here.
+  - 408/409/429/5xx are retried twice, as the SDKs did.
+  - The timeout now applies to every provider.
+  - ModelResponse gains served_model; Usage gains cache_write_tokens.
+- experiment.py:
+  - Checks MongoDB before anything else and exits without calling a model if it is unavailable.
+  - Each call carries trial metadata (testRunId = manifest id, outputFile, attempt, ...).
+  - A call-log failure mid-run stops the run (RUN INTERRUPTED, settings stay unfinished) and saves any unrecorded reply to runs/unlogged-*.json.
+  - Sidecar writing removed.
+  - Fixed: the access check unpacked a ModelResponse as a tuple and reported ERROR for every model since 2026-11-09.
+- New call_records.py:
+  - summarize.py's trial fields come from the records: responseComplete, incompleteReason, servedModel (new), maxOutputTokens, effort, usage, timing.
+  - Per-call rows for the report.
+- trial_loading.py reads those in one query per 1,000 files instead of the sidecars. Old outputs keep no call fields.
+- New token_report.py: totals by group and a per-call CSV for a cost calculator (no prices applied).
+- Tests: 88 pass (new tests/test_call_log.py; 3 new experiment tests; snapshots re-recorded, where the only diffs were the removed sidecars and the hard-prompt lengths from the formats.json revision).
+- Live check:
+  - One call each to llama3.1:8b, claude-haiku-4-5 and gpt-4.1-mini went through the call log; no API key in MongoDB.
+  - An end-to-end experiment.py run with haiku55 (effort low) worked, followed by summarize -t on a copy and token_report.
+  - The test records, outputs and manifest were removed afterwards, and .experiment_last_run.json was restored.
+- Code Health:
+  - experiment.py, providers.py, call_log.py, call_records.py, token_report.py, test_call_log.py: 10.0.
+  - logged_requests.py: 9.68 (was 9.14).
+  - trial_loading.py: 9.68 (unchanged).
+- requirements.txt and README updated.

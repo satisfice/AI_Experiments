@@ -3,7 +3,13 @@ PyYAML>=6.0
 Flask>=2.0
 plotly>=6.0
 python-dotenv>=1.0
-# Loaded on demand by experiments/AIOutputFormat/providers.py; minimums are the
-# versions that code was verified against (anthropic 2.x: no sampling parameters).
+# SDKs used by experiments/simple-json and experiments/self-repudiation. AIOutputFormat
+# no longer uses them (it calls the APIs over HTTP through logged_requests).
 openai>=3.46
 anthropic>=2.6
+# experiments/AIOutputFormat call log: logged_requests.py records every model call in MongoDB
+# (a MongoDB server must be running; see experiments/AIOutputFormat/README.md).
+requests>=2.31
+pymongo>=4.6
+vcrpy>=6.0
+jsonpickle>=3.0

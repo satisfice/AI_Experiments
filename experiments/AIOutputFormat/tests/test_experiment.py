@@ -45,6 +45,7 @@ PATCH_TIMESTAMP = "experiment.get_first_iteration_timestamp"
 PATCH_ACCESS = "experiment.check_model_access_times"
 PATCH_OLLAMA_START = "experiment.ensure_ollama_running"
 PATCH_REINIT = "experiment.reinitialize_ollama_model"
+PATCH_CALL_LOG = "experiment.ensure_call_log"   # MongoDB check; the fake generate records nothing
 
 OLLAMA_MODEL = "llama318b"   # ollama provider, supports temperature
 CLOUD_MODEL = "haiku"        # anthropic provider, no temperature support
@@ -57,10 +58,6 @@ VOLATILE_PATTERNS = [
     (re.compile(r"runs/\d{14}(-\d+)?\."), "runs/<RUNID>."),                       # run manifest / progress log
     (re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", re.M), "<TIME> "),           # progress log line time
 ]
-
-# Measured times in meta sidecars (results/meta/*.meta.json), replaced before comparing.
-VOLATILE_META_KEYS = {"startedAt", "finishedAt", "wallSeconds"}
-
 
 def fake_output(model_name: str, prompt: str, temperature=None) -> str:
     """Deterministic model response recording the temperature actually received;
@@ -79,9 +76,11 @@ class FakeModels:
         self.error_on_calls = set(error_on_calls)  # 1-based call numbers that raise ValueError
         self.interrupt_on_call = interrupt_on_call  # 1-based call number that raises KeyboardInterrupt (Ctrl-C)
         self.calls = 0
+        self.log_metas = []  # options.log_meta of every call, in order (what the call log would record)
 
     def generate(self, model_name, prompt, provider=None, options=None):
         temperature = options.temperature if options else None
+        self.log_metas.append(dict(options.log_meta) if options else {})
         self.calls += 1
         if self.calls == self.interrupt_on_call:
             raise KeyboardInterrupt
@@ -131,7 +130,8 @@ class ExperimentCharacterizationTest(unittest.TestCase):
                 mock.patch(PATCH_TIMESTAMP, side_effect=self.next_timestamp), \
                 mock.patch(PATCH_ACCESS, side_effect=access_times), \
                 mock.patch(PATCH_OLLAMA_START, return_value=True), \
-                mock.patch(PATCH_REINIT, return_value=True):
+                mock.patch(PATCH_REINIT, return_value=True), \
+                mock.patch(PATCH_CALL_LOG, return_value=None):
             result = CliRunner().invoke(experiment.main, args, input=user_input, catch_exceptions=False)
         return f"exit={result.exit_code}\n{result.output}"
 
@@ -140,27 +140,9 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         files = {}
         for path in sorted((self.tmp / "results").rglob("*")):
             if path.is_file():
-                files[path.relative_to(self.tmp).as_posix()] = self.file_contents(path)
+                files[path.relative_to(self.tmp).as_posix()] = path.read_text(encoding="utf-8")
         return {"console": [self.normalize(o) for o in outputs], "files": files, "last_run": self.observed_last_run(),
                 "runs": self.observed_runs()}
-
-    @staticmethod
-    def file_contents(path):
-        """A results/ file's text; for a meta sidecar, with measured times masked."""
-        text = path.read_text(encoding="utf-8")
-        if not path.name.endswith(".meta.json"):
-            return text
-        return json.dumps(ExperimentCharacterizationTest.mask_times(json.loads(text)))
-
-    @staticmethod
-    def mask_times(value):
-        """Copy of a decoded sidecar with VOLATILE_META_KEYS values replaced by "<MEASURED>"."""
-        if isinstance(value, dict):
-            return {k: "<MEASURED>" if k in VOLATILE_META_KEYS else ExperimentCharacterizationTest.mask_times(v)
-                    for k, v in value.items()}
-        if isinstance(value, list):
-            return [ExperimentCharacterizationTest.mask_times(v) for v in value]
-        return value
 
     def observed_last_run(self):
         """The saved .experiment_last_run.json without its start/finish times; manifest path normalized."""
@@ -329,6 +311,62 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         first = self.run_cli(self.args(iterations=1))
         second = self.run_cli(self.args(iterations=1, extra=("--yes", "--restart")))
         self.assert_snapshot("restart_flag", [first, second])
+
+    def test_calls_carry_trial_metadata(self):
+        """Every model call is sent with call-log metadata naming its output file, run and
+        attempt, so summarize.py can find a trial's calls; a retry keeps the output file."""
+        fake = FakeModels(timeout_models=[OLLAMA_MODEL])
+        self.run_cli(self.args(models=(OLLAMA_MODEL,), formats=("json",), prompts=("p1.prompt",), temps=("01",),
+                               iterations=1), fake=fake)
+        attempts = [m["attempt"] for m in fake.log_metas]
+        self.assertEqual([1, 2, 3, 4], attempts)  # initial attempt plus MAX_GENERATION_RETRIES
+        first = fake.log_metas[0]
+        self.assertEqual("20260101000001-e1-p1-fs-llama318b-t01-01", first["outputFile"])
+        self.assertEqual({"trial"}, {m["purpose"] for m in fake.log_metas})
+        self.assertEqual(1, len({m["outputFile"] for m in fake.log_metas}))
+        manifest = next((self.tmp / "runs").glob("*.manifest.json"))
+        self.assertEqual(manifest.name.split(".")[0], first["testRunId"])
+        self.assertEqual(("e1", "p1", "json", "soft", 1),
+                         (first["experiment"], first["prompt"], first["format"], first["formatHardness"],
+                          first["iteration"]))
+
+    def test_unavailable_call_log_runs_nothing(self):
+        """If MongoDB cannot be reached, experiment.py stops before calling any model."""
+        fake = FakeModels()
+        with mock.patch(PATCH_CALL_LOG, side_effect=experiment.CallLogUnavailable("MongoDB is not available")), \
+                mock.patch(PATCH_GENERATE, side_effect=fake.generate):
+            result = CliRunner().invoke(experiment.main, self.args(iterations=1), catch_exceptions=False)
+        self.assertEqual(1, result.exit_code)
+        self.assertIn("Call log unavailable; stopping: MongoDB is not available", result.output)
+        self.assertEqual(0, fake.calls)
+        self.assertEqual([], self.output_names())
+
+    def test_call_log_failure_mid_run_stops_and_saves_reply(self):
+        """A record that cannot be written mid-run stops the run, marks it interrupted, and
+        saves the reply that arrived to runs/unlogged-<output stem>-<time>.json."""
+        reply = mock.Mock(url="http://localhost:11434/api/generate", status_code=200, text='{"response": "cat"}')
+        fake = FakeModels()
+        original = fake.generate
+
+        def failing_generate(model_name, prompt, provider=None, options=None):
+            if fake.calls == 1:  # second call
+                fake.calls += 1
+                raise experiment.CallLogUnavailable("insert failed", dict(options.log_meta), reply)
+            return original(model_name, prompt, provider, options)
+
+        fake.generate = failing_generate
+        out = self.run_cli(self.args(models=(OLLAMA_MODEL,), iterations=1), fake=fake)
+        self.assertIn("exit=1", out)
+        last_run, status = self.last_run_status()
+        self.assertFalse(last_run["completed"])
+        log_lines = (self.tmp / status["progress_log"]).read_text(encoding="utf-8").splitlines()
+        self.assertIn("RUN INTERRUPTED", log_lines[-1])
+        self.assertIn("CallLogUnavailable", log_lines[-1])
+        saved = list((self.tmp / "runs").glob("unlogged-*.json"))
+        self.assertEqual(1, len(saved))
+        record = json.loads(saved[0].read_text(encoding="utf-8"))
+        self.assertEqual('{"response": "cat"}', record["content"])
+        self.assertTrue(saved[0].name.startswith(f"unlogged-{record['meta']['outputFile']}-"))
 
     def test_timeout_skips_model(self):
         out = self.run_cli(self.args(iterations=1), fake=FakeModels(timeout_models=[OLLAMA_MODEL]))

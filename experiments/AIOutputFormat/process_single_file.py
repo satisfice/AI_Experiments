@@ -87,11 +87,11 @@ def parse_cleanup_keys(cleanup_keys):
 
 
 def reorder_metadata(metadata):
-    """Reorder metadata keys: time, experiment, prompt, formatHardness, model, temperature, effort,
-    maxOutputTokens, format, formatStyle, responseComplete, incompleteReason, itemIssues,
-    formatIssues, iteration, codeblock, cleanup, itemCount, duplicatedItems, totalDuplicates,
-    then the others alphabetically. Keys that are absent are skipped."""
-    key_order = ["time", "experiment", "prompt", "formatHardness", "model", "temperature", "effort",
+    """Reorder metadata keys: time, experiment, prompt, formatHardness, model, servedModel,
+    temperature, effort, maxOutputTokens, format, formatStyle, responseComplete, incompleteReason,
+    itemIssues, formatIssues, iteration, codeblock, cleanup, itemCount, duplicatedItems,
+    totalDuplicates, then the others alphabetically. Keys that are absent are skipped."""
+    key_order = ["time", "experiment", "prompt", "formatHardness", "model", "servedModel", "temperature", "effort",
                  "maxOutputTokens", "format",
                  "formatStyle", "responseComplete", "incompleteReason", "itemIssues", "formatIssues",
                  "iteration", "codeblock", "cleanup", "itemCount", "duplicatedItems", "totalDuplicates"]

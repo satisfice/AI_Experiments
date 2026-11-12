@@ -9,6 +9,7 @@ from typing import NamedTuple, Optional
 from pathlib import Path
 from collections import defaultdict, Counter
 
+from call_log import CallLogUnavailable
 from config import abbreviate_model_name
 from utils import format_error, calculate_statistics
 from process_single_file import (
@@ -427,8 +428,12 @@ def summarize_results(options):
     if filters_applied:
         click.echo(f"Filters: {', '.join(filters_applied)}\n")
 
-    # Collect and process trials
-    trials, file_count = collect_trials(options.max_item_length, options.verbose, options, state)
+    # Collect and process trials (each trial's usage, timing and completion come from the call log)
+    try:
+        trials, file_count = collect_trials(options.max_item_length, options.verbose, options, state)
+    except CallLogUnavailable as e:
+        click.echo(format_error("summarize", f"{e}. Start MongoDB and run summarize.py again."), err=True)
+        return False
     trial_sets = _group_trials_into_sets(trials)
     for trial_set in trial_sets.values():
         process_trial_set(trial_set, state)
@@ -592,7 +597,7 @@ def _run_interactive_mode(target_dir):
               help='Show detailed summary output')
 @click.option('-t', '--target', type=click.Path(file_okay=False, path_type=Path),
               default=DEFAULT_TARGET_DIR, show_default=True,
-              help='Folder to read result files (and their meta/ sidecars) from, and to write the summary files to: '
+              help='Folder to read result files from (their call-log records come from MongoDB), and to write the summary files to: '
                    '<experiment>_<YYYYMMDDHHMMSS>_results.json (all_... for several experiments), _quality.json, '
                    '_unique_items.txt and _unique_source_items.txt')
 def main(filter, experiment, exclude_model, model, format_type, timestamp, temperature, max_item_length, analysis,

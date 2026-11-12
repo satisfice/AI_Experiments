@@ -9,8 +9,9 @@ A system for running prompts through LLMs in batch mode and generating outputs i
    ```bash
    .venv/Scripts/python -m pip install -r requirements.txt
    ```
-   `requirements.txt` is the single list of dependencies. `flask` is needed only for the web front-ends (`experiment_server.py`, `summarize_server.py`).
-3. For local models, install and run Ollama: https://ollama.ai
+   `requirements.txt` is the single list of dependencies. `flask` is needed only for the web front-ends (`experiment_server.py`, `summarize_server.py`). `requests`, `pymongo`, `vcrpy` and `jsonpickle` (added 2026-11-12) are needed by the call log.
+3. Install and run MongoDB (tested with 7.0, as the Windows service `MongoDB` on `localhost:27017`). Every model call is recorded there; see "Call log" below. `experiment.py` will not run without it, and `summarize.py` and `token_report.py` read from it.
+4. For local models, install and run Ollama: https://ollama.ai
 
 ## Configuration
 
@@ -47,11 +48,11 @@ Edit `models.json` to add or modify model shortcuts. An optional top-level `sett
 }
 ```
 
-`settings.max_output_tokens` (default 8192) caps the output of every model, so all providers run under the same limit: it is sent as Ollama `options.num_predict`, OpenAI `max_completion_tokens` and Anthropic `max_tokens`, and recorded as `maxOutputTokens` in each output's `results/meta/*.meta.json`. Thinking/reasoning tokens count against it on every provider (Claude 5.5, `deepseek-r1`, `qwen3`, OpenAI reasoning models), so a low cap can leave a thinking model with little or no answer text. A reply that hits the cap is saved and marked incomplete (`incompleteReason` `length` for Ollama and OpenAI, `max_tokens` for Anthropic). Token counts differ between tokenizers, so the same cap is roughly, not exactly, the same length of text on different models.
+`settings.max_output_tokens` (default 8192) caps the output of every model, so all providers run under the same limit: it is sent as Ollama `options.num_predict`, OpenAI `max_completion_tokens` and Anthropic `max_tokens`, and recorded as `maxOutputTokens` in the call log with each call. Thinking/reasoning tokens count against it on every provider (Claude 5.5, `deepseek-r1`, `qwen3`, OpenAI reasoning models), so a low cap can leave a thinking model with little or no answer text. A reply that hits the cap is saved and marked incomplete (`incompleteReason` `length` for Ollama and OpenAI, `max_tokens` for Anthropic). Token counts differ between tokenizers, so the same cap is roughly, not exactly, the same length of text on different models.
 
 Ollama requests are also sent with `"shift": false`: when a model's context window fills, it stops (marked incomplete, `length`) instead of discarding the oldest tokens, prompt first, and generating on. Without this, a model stuck repeating itself (seen with `llama3.1:8b` at temperature 0.1) never stops and each attempt runs to the request timeout.
 
-Per-model keys: `name` (the provider's model ID), `color` (report color), optional `timeout_seconds` (Ollama request timeout, default 600), and optional `retired` (`true` when the provider no longer serves the model: it is no longer offered for runs, but its entry stays so reports of existing results keep its color and temperature support), and optional `effort` (Claude only: thinking effort `low`/`medium`/`high`/`xhigh`/`max`, sent as `output_config.effort` and recorded in each output's `results/meta/*.meta.json`). Set `effort` only on models that accept it (Claude 4.6 and later); Claude Haiku 4.5 rejects it.
+Per-model keys: `name` (the provider's model ID), `color` (report color), optional `timeout_seconds` (request timeout, default 600; since 2026-11-12 it applies to OpenAI and Anthropic too, which used their SDKs' own timeouts before), and optional `retired` (`true` when the provider no longer serves the model: it is no longer offered for runs, but its entry stays so reports of existing results keep its color and temperature support), and optional `effort` (Claude only: thinking effort `low`/`medium`/`high`/`xhigh`/`max`, sent as `output_config.effort` and recorded in the call log with each call). Set `effort` only on models that accept it (Claude 4.6 and later); Claude Haiku 4.5 rejects it.
 
 Configured OpenAI models: `gpt41mini` (`gpt-4.1-mini-2025-04-14`) and `gpt4omini` (`gpt-4o-mini-2024-07-18`), pinned to dated snapshots so runs stay reproducible. `gpt35turbo` (`gpt-3.5-turbo`) and `gpt41nano` (`gpt-4.1-nano-2025-04-14`) are marked `retired`: OpenAI returns 404 "deprecated" for both as of 2026-11-06.
 
@@ -59,7 +60,7 @@ Configured Claude models: `haiku` (Claude Haiku 4.5, kept for existing results),
 
 - Claude models accept no `temperature` (Anthropic API version 2026-10-21 rejects it on every model), so `supports_temperature` stays `false`; a temperature that reaches the Anthropic provider is refused with an error rather than silently dropped.
 - The 5.5 models think before answering (Opus 5.5 cannot turn this off; effort is the only control). Only the answer text is saved; thinking counts against the `settings.max_output_tokens` cap (sent as `max_tokens`; it was a fixed 16,000 before 2026-11-06).
-- Server-side refusal fallbacks are deliberately not used, since they would let another model answer under this model's name. A declined request is saved and marked incomplete (`"incompleteReason": "refusal"` in its meta file).
+- Server-side refusal fallbacks are deliberately not used, since they would let another model answer under this model's name. A declined request is saved and marked incomplete (`"incompleteReason": "refusal"` in its trial metadata in `_results.json`).
 
 Use `color_picker.py` to interactively assign or randomize colors instead of editing `models.json` by hand.
 
@@ -108,6 +109,23 @@ ANTHROPIC_API_KEY=sk-ant-...
 
 Local models via Ollama do not require API keys.
 
+Since 2026-11-12 OpenAI and Anthropic are called over HTTP (Chat Completions and Messages APIs, `anthropic-version: 2026-10-21`) rather than through their SDKs, so every request goes through the call log. `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `OPENAI_ORG_ID` and `OPENAI_PROJECT_ID` are honoured as the SDKs honoured them. HTTP 408, 409, 429 and 5xx replies are retried twice, waiting for `retry-after` if the server sends it (at most 60 seconds), as the SDKs did; each try is a separate call-log record.
+
+### Call log (MongoDB)
+
+Every model call is sent through `logged_requests.py` (a local copy of `c:/code/logged_requests`; see its header for the changes) and stored as one document in the MongoDB collection `HTTP_logging.AIOutputFormat`. The settings are at the top of `call_log.py`: `MONGO_URI` (`mongodb://localhost:27017/`), `CALL_LOG_COLLECTION` and `MONGO_SERVICE`. VCR caching is off, so every call goes to the live service. The document holds:
+
+- `metadata.meta`: what the call was for: `testRoutine` (`AIOutputFormat`), `purpose` (`trial` or `access-check`), `testRunId` (the run manifest id, e.g. `20261112160059`), `testId` (the manifest item id), `outputFile` (the output file's name without extension), `experiment`, `prompt`, `format`, `formatHardness`, `iteration`, `attempt` (1-4; timeouts are retried), `httpTry` (1-3; transient HTTP errors are retried), `provider`, `model` (as asked for), `temperature`, `effort`, `maxOutputTokens`, `sentAt` (local send time with UTC offset)
+- `metadata.kwargs`: the request as sent (prompt and settings). API keys and other credential headers are stored as `[REDACTED]`.
+- `metadata.response_code`, `metadata.duration` (`"4.78 seconds"`), `metadata.start_time`, `metadata.response_object` (the whole HTTP response, jsonpickled; credentials redacted)
+- `content`: the provider's JSON reply, unchanged: the text, stop reason, model that answered, request id, service tier and usage figures
+
+A request that gets no HTTP response (timeout, connection failure) is stored in the same shape with `response_code` and `content` null, `metadata.outcome` `timeout` or `connection-error`, and how long it ran as `duration`.
+
+**MongoDB is required.** `experiment.py` checks for MongoDB before anything else. If it is not answering, the script tries `sc start MongoDB` and waits up to 20 seconds. If MongoDB is still not answering, it exits without calling any model. Starting a Windows service may need an administrator shell (`net start MongoDB`). If a record cannot be written during a run, the run stops: the progress log ends `RUN INTERRUPTED ...: CallLogUnavailable`, `.experiment_last_run.json` stays `"completed": false`, and a reply that arrived but could not be recorded is saved to `runs/unlogged-<output file stem>-<time>.json`. Run again with the same parameters to resume.
+
+To look at the records directly: `mongosh`, then `use HTTP_logging` and `db.AIOutputFormat.find({"metadata.meta.testRunId": "20261112160059"})`.
+
 ## Programs
 
 ### experiment.py
@@ -134,6 +152,8 @@ python experiment.py -m <model> -f <format> -p <prompt_file> -e <experiment>
 - `-y, --yes`: Non-interactive mode. Auto-answers yes to "Continue with experiment?" (shown when a model is unreachable) and "Resume from where you left off?", and uses the model default temperature if no `-t` is given. Other missing parameters are still prompted for, so supply them all on the command line. Used by `experiment_server.py`.
 
 - `--start-ollama / --no-start-ollama`: If any selected model runs on Ollama and the Ollama server isn't answering at `http://localhost:11434`, start `ollama serve` in the background before the model access check (default: start). See `ollama_service.py`.
+
+Before anything else, `experiment.py` checks that MongoDB is up for the call log (see "Call log" under Configuration); it does not run without it. Every model call it makes, including the short access check of each model before the run, is recorded there. The access check reported ERROR for every model from 2026-11-09 until 2026-11-12 because of a bug, so a run with `--yes` went ahead regardless.
 
 Any parameter left off the command line is prompted for interactively, offering the previous run's value (saved in `.experiment_last_run.json`) as a default. The previous-configuration display also shows that run's status, e.g. `UNFINISHED: did not finish (223 of 240 outputs present, 17 missing)`.
 
@@ -231,7 +251,7 @@ Parse all generated output files and create a results file (`<experiment>_<YYYYM
 python summarize.py [OPTIONS]
 ```
 
-summarize.py works on one **target folder**, `results/` unless `-t` names another. It reads the output files there (and their `meta/` sidecars, whose fields other than `attempts` are copied into each trial's metadata; see "Meta sidecars" under Output Files) and writes its summary files to the same folder.
+summarize.py works on one **target folder**, `results/` unless `-t` names another. It reads the output files there, looks up each one's calls in the call log (MongoDB, matched on the file name; see "Call log: token usage and timing" under Output Files) and writes its summary files to the same folder. MongoDB must be running; if it cannot be read, summarize.py stops with an error and writes nothing.
 
 **Summary file names.** Every file from one run shares a prefix: `<experiment>_<YYYYMMDDHHMMSS>` when all the summarized trials belong to one experiment (e.g. with `-e`, or a folder holding one experiment), otherwise `all_<YYYYMMDDHHMMSS>`. The stamp is when summarize.py ran, so earlier runs are never overwritten:
 
@@ -248,7 +268,7 @@ summarize.py works on one **target folder**, `results/` unless `-t` names anothe
 
 HTML outputs formatted as a table give one item per `<td>`/`<th>` cell (cleanups `Extract-From-Table-Tags`, `Extract-From-TR-Tags`, `Extract-From-TD-Tags`). Summaries written before 2026-11-10 treated table tags as invalid HTML. They counted every cell twice: once on its own and once inside a multi-line item for its row, which spilled over several lines of `unique_items.txt`. Six outputs in `results/` were affected. Re-run `summarize.py` to correct their counts.
 
-For example, `animals_2611_20261109181500_results.json`. Summary files from before 2026-11-09 (plain `results.json`, `quality.json`, ...) are left as they are and can still be read. To summarize a chosen subset without touching `results/`, copy those output files (with their `meta/*.meta.json` files, if you want the incomplete-response flags) into a folder of their own and pass it with `-t`.
+For example, `animals_2611_20261109181500_results.json`. Summary files from before 2026-11-09 (plain `results.json`, `quality.json`, ...) are left as they are and can still be read. To summarize a chosen subset without touching `results/`, copy those output files into a folder of their own and pass it with `-t`; their call-log fields come from MongoDB as usual.
 
 **Parameters:**
 
@@ -285,7 +305,7 @@ Some outputs are malformed or cut off. summarize.py recovers what items it can a
 
 | Quality issue | Pattern | What summarize.py does |
 |---|---|---|
-| `incomplete-response` | The model did not finish (sidecar `responseComplete: false`, e.g. cut off at the output-token cap) | Flags it; items are parsed as usual |
+| `incomplete-response` | The model did not finish (call log: `responseComplete: false`, e.g. cut off at the output-token cap) | Flags it; items are parsed as usual |
 | `repetition-loop` | The list ends in a short cycle (1-10 items) repeated 5+ times, or has 50+ items of which at most half are distinct | Flags it; items are kept |
 | `unbalanced-codefence` | A lone code fence: an opening ```` ```json ```` never closed (truncated output) or a closing ```` ``` ```` with no opening one | Strips the fence, then parses (any format) |
 | `json-truncated` | JSON cut off before its closing brackets, including mid-string (`..., "Fruit g`) | Drops the partial last item, closes the brackets, parses |
@@ -554,6 +574,30 @@ Cleanup groups (the rule-group constants at the top of `set_report.py`; edit the
 | `-r`, `--reference FILE` | `reference/organism_common_names.txt` | Reference list for the in-reference measure; the column is omitted if the file is missing |
 | `-h`, `--help` | | Show help |
 
+### token_report.py (token spend from the call log)
+
+Reads the call log (MongoDB), prints token totals per group, and writes one CSV row per HTTP call. No prices are applied. The CSV holds everything a cost calculator needs: provider, the model asked for and the model that answered, service tier, input tokens with their cached and cache-write parts, output tokens with their reasoning part, outcome, duration and time.
+
+```bash
+python token_report.py                                 # every trial call in the log
+python token_report.py -e animals_2612                 # one experiment
+python token_report.py -r 20261112160059 --no-csv      # one run, totals only
+python token_report.py --group-by model,prompt --include-checks
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `-r`, `--run-id ID` | all | Only calls from this run (its manifest id). Repeatable |
+| `-e`, `--experiment NAME` | all | Only calls for this experiment. Repeatable |
+| `-m`, `--model NAME` | all | Only calls to this model, full name as sent (e.g. `claude-opus-5-5`). Repeatable |
+| `--group-by FIELDS` | `model,formatHardness,format` | Comma-separated fields to total by: `model`, `servedModel`, `provider`, `experiment`, `prompt`, `formatHardness`, `format`, `temperature`, `effort`, `testRunId`, `purpose` |
+| `--include-checks` | off | Also count the access-check calls `experiment.py` makes before a run. These carry no run id, so `-r` leaves them out |
+| `--csv PATH` | `results/token_calls_<YYYYMMDDHHMMSS>.csv` | Where to write the per-call CSV |
+| `--no-csv` | off | Print the totals only |
+| `-h`, `--help` | | Show help |
+
+Table columns: the group fields, `trials` (distinct output files), `calls` (HTTP requests), `failed` (calls without a successful reply: timeouts, connection failures, HTTP errors), `input`, `cached`, `cacheWrite`, `output`, `reasoning`, and `output/trial` (mean output tokens per trial). CSV columns: `sentAt`, `testRunId`, `outputFile`, `purpose`, `provider`, `model`, `experiment`, `prompt`, `format`, `formatHardness`, `temperature`, `effort`, `maxOutputTokens`, `attempt`, `httpTry`, `servedModel`, `requestId`, `serviceTier`, `responseCode`, `outcome`, `seconds`, `responseComplete`, `incompleteReason`, `inputTokens`, `outputTokens`, `reasoningTokens`, `cachedInputTokens`, `cacheWriteTokens`, `totalTokens`. An unreported value is an empty cell.
+
 ## Output Files
 
 Output files are named with the pattern:
@@ -577,20 +621,22 @@ Example:
 20260216175231-animals5-animals-fh-llama-txx-02.txt
 ```
 
-### Meta sidecars: token usage and timing
+### Call log: token usage and timing
 
-Each output file has a sidecar, `results/meta/<output file stem>.meta.json`, written at the moment of the call. It is the only record of the measurements below, so keep it with its output file. Outputs from before 2026-11-09 have only the first four fields.
+Since 2026-11-12 an output file is only the response text. Everything else about the calls that produced it is in the MongoDB call log (see "Call log" under Configuration): one record per HTTP request, with the request, the provider's full reply and its timing, keyed by the output file's name (`metadata.meta.outputFile`).
+
+`summarize.py` works out these fields from a trial's records and puts them into its metadata in `_results.json`:
 
 | Field | Meaning |
 |---|---|
 | `responseComplete`, `incompleteReason` | Whether the model finished, and why not (`length`, `max_tokens`, `refusal`, ...) |
+| `servedModel` | The model the provider says answered (the reply's `model` field), which can differ from `model`, the name asked for (new 2026-11-12) |
 | `maxOutputTokens` | The output-token cap sent |
 | `effort` | The thinking effort sent (Claude models with `effort` in models.json only) |
-| `usage` | Tokens for the trial, normalized across providers and summed over all attempts: `inputTokens` (the whole prompt, cached or not), `outputTokens` (everything generated, reasoning included; what is billed), `reasoningTokens` (the reasoning part, where reported), `cachedInputTokens` (the part of the prompt read from a cache, where reported), `totalTokens`, and `outputChars` (length of the saved text) |
-| `timing` | `startedAt` and `finishedAt` (local time with UTC offset), `wallSeconds` (from the start of the first attempt to the end of the last, retries and the model reinitialization between them included), `attemptCount`, and the provider's server-side timings for the final attempt: `serverSeconds`, `loadSeconds` (model load), `promptEvalSeconds`, `evalSeconds` |
-| `attempts` | One record per attempt: `outcome` (`ok`, `timeout`, `error`), `startedAt`, `wallSeconds`, normalized `usage`, and the provider's own figures unchanged (`providerUsage`, `providerTiming`) |
+| `usage` | Tokens for the trial, normalized across providers and summed over every call that got a reply: `inputTokens` (the whole prompt, cached or not), `outputTokens` (everything generated, reasoning included; what is billed), `reasoningTokens` (the reasoning part, where reported), `cachedInputTokens` (the part of the prompt read from a cache), `cacheWriteTokens` (the part written to a cache; Anthropic only), `totalTokens`, and `outputChars` (length of the saved text) |
+| `timing` | `startedAt` (first send) and `finishedAt` (end of the last call), local time with UTC offset; `wallSeconds` between them (retries and the waits between them included); `attemptCount`; `httpCalls` (HTTP requests, transient-error retries included); and the provider's server-side timings for the final reply: `serverSeconds`, `loadSeconds` (model load), `promptEvalSeconds`, `evalSeconds` |
 
-Fields a provider does not report are `null`:
+Usage is normalized when it is read, from the provider's unchanged reply, so a change to the normalization applies to all past calls. Fields a provider does not report are `null`:
 
 | | Ollama | OpenAI | Anthropic |
 |---|---|---|---|
@@ -598,6 +644,7 @@ Fields a provider does not report are `null`:
 | `outputTokens` | `eval_count` | `completion_tokens` | `output_tokens` |
 | `reasoningTokens` | null (not reported apart) | `completion_tokens_details.reasoning_tokens` | `output_tokens_details.thinking_tokens` |
 | `cachedInputTokens` | null | `prompt_tokens_details.cached_tokens` | `cache_read_input_tokens` |
+| `cacheWriteTokens` | null | null | `cache_creation_input_tokens` |
 | server timings | from Ollama's durations | null | null |
 
 Notes:
@@ -606,7 +653,9 @@ Notes:
 - **First trial after a model load:** on Ollama, `loadSeconds` makes up most of the time (about 9.5 of 9.9 seconds for a short llama3.1:8b reply). Leave it out when comparing generation speed.
 - **Cloud models:** `wallSeconds` includes network delay and queueing.
 
-`summarize.py` copies every sidecar field except `attempts` into each trial's metadata in its `_results.json` file.
+`token_report.py` gives token totals by model, format and hardness, and a per-call CSV for working out cost.
+
+**Outputs from before 2026-11-12** have no call-log records, so their trials in `_results.json` have none of these fields: `responseComplete` is absent (set_report.py counts that as complete) and there is no usage or timing. The sidecars they used to have (`results/meta/*.meta.json`, written from 2026-06-09) are no longer read or written.
 
 ### Experiment logs
 
@@ -657,13 +706,15 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 
 `tests/test_markdown_style.py` checks markdown style detection (single-kind, mixed and code-fenced responses). `tests/test_item_cleanup.py` also checks the item counts recorded by `Lowercase`, the markdown rules and the stray-tag/blockquote rules.
 
+`tests/test_call_log.py` checks the call log without network or MongoDB: credentials are redacted in what `logged_requests.py` stores (and the request sent keeps them), a failed insert hands back the response, replies from each provider are parsed (text, completion, usage, served model), 429/5xx are retried and 400 is not, a trial's metadata is worked out from its records (a timeout then a reply), and `token_report.py` totals and filters. `tests/test_experiment.py` also checks that each call carries its trial's call-log metadata, that `experiment.py` calls no model when MongoDB is unavailable, and that a call-log failure mid-run stops the run and saves the unrecorded reply.
+
 `tests/test_html_tables.py` checks that HTML tables give one item per cell (header cells included, bold inside cells, lists still taking priority) and that `_unique_items.txt` escapes line breaks inside items.
 
 ## Architecture
 
 - `experiment.py`: CLI entry point for batch LLM generation using Click; runs the model → experiment → temperature → prompt file → hardness → format → iteration loops
 - `experiment_prompts.py`: Interactive input for `experiment.py` (prompts for missing parameters with the previous run's values as Option 0, yes/no confirmations, model access report)
-- `experiment_files.py`: Output filename construction, meta sidecar writing (usage and timing), resume scanning of `results/`, the list of output series a run produces, and saving/loading `.experiment_last_run.json` (saved at run start, marked completed at the end)
+- `experiment_files.py`: Output filename construction, resume scanning of `results/`, the list of output series a run produces, and saving/loading `.experiment_last_run.json` (saved at run start, marked completed at the end)
 - `run_manifest.py`: Run manifest (`runs/<start>.manifest.json`, one item per output), the per-output progress log (`runs/<start>.progress.log`), and the status of the most recent run (done/missing outputs) used by the web front-end and the CLI
 - `experiment_server.py` + `experiment_frontend.html`: Flask web front-end that builds and runs `experiment.py` commands and streams their output
 - `summarize.py`: Parser for output files, consolidates results into JSON with quality analysis
@@ -678,7 +729,11 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 - `generate_report.py`: Generates interactive HTML reports using Plotly with dual-column comparison mode
 - `color_picker.py`: Interactive terminal tool for assigning and randomizing model colors in `models.json`
 - `ollama_service.py`: Detects whether the local Ollama server is up and starts `ollama serve` (detached) if not
-- `providers.py`: Direct API providers for Ollama (HTTP), OpenAI (SDK), and Anthropic (SDK); each call returns a `ModelResponse` with token usage normalized across providers plus the raw provider figures
+- `providers.py`: Providers for Ollama, OpenAI and Anthropic, all called over HTTP through the call log (with retries for transient HTTP errors); each call returns a `ModelResponse` with token usage normalized across providers, the raw provider figures and the model that answered. The reply parsers are also used to read the call log back
+- `call_log.py`: The call log: sends each model request through `logged_requests`, records requests that got no response, checks that MongoDB is up (starting its service if needed) and raises `CallLogUnavailable` when it is not
+- `call_records.py`: Reads the call log back: per-trial fields for `summarize.py` (completion, served model, usage, timing) and per-call rows for `token_report.py`
+- `logged_requests.py`: Local copy of `c:/code/logged_requests` (requests wrapper that logs to MongoDB), changed to redact credentials and to hand back a response whose record could not be written
+- `token_report.py`: Token totals and per-call CSV from the call log
 - `config.py`: Configuration loading from `models.json` and `formats.json`, shared utilities
 - `utils.py`: Shared utility functions (error formatting, stderr output)
 - `check_for_models.py`: Ollama connection checker and model tester

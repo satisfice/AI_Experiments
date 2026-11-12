@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Trial loading and metadata parsing: reading and processing result files.
 
-Handles file loading, parsing, metadata extraction, and trial aggregation."""
+Handles file loading, parsing, metadata extraction, and trial aggregation. Each trial's
+completion status, token usage and timing come from the call log (MongoDB, call_records.py),
+matched to the output file by its stem."""
 
-import json
 import re
 import click
 import traceback
 from pathlib import Path
-from collections import Counter, defaultdict
+from collections import Counter
 from typing import Optional, Tuple, List
 
+from call_records import trial_call_metadata
 from config import abbreviate_model_name
 from process_single_file import (
     extract_code_block, parse_filename_metadata, parse_cleanup_keys,
@@ -22,9 +24,7 @@ from data_models import Trial, QualityContext, AggregationState, TrialKey
 from cli_helpers import matches_model_pattern
 from file_io import is_summary_file
 
-# Result files are read from options.target_dir (results/ unless summarize.py -t is given);
-# each file's sidecar is <that folder>/meta/<file stem>.meta.json.
-META_SUBDIR = "meta"
+# Result files are read from options.target_dir (results/ unless summarize.py -t is given).
 SKIP_EXTENSIONS = {".xlsx", ".log"}
 SKIP_PATTERNS = {"spreadsheet.csv"}  # besides summary files (file_io.is_summary_file)
 
@@ -181,9 +181,11 @@ def _track_item_quality_issues(trial, quality_ctx):
 def create_trial_from_file(
     file_path: Path,
     max_item_length: int,
-    options
+    options,
+    call_metadata: Optional[dict] = None
 ) -> Tuple[Optional[Trial], Optional[str]]:
-    """Attempt to create a Trial from a file.
+    """Attempt to create a Trial from a file. call_metadata is this file's call-log fields
+    (call_records.trial_metadata), or None if it has no call-log records.
 
     Returns (Trial, skip_reason) where skip_reason is None if successful,
     or a string explaining why the file was skipped."""
@@ -204,6 +206,7 @@ def create_trial_from_file(
     items, metadata, source_items = _parse_and_build_file_metadata(file_path, content, ext, max_item_length, options)
     if items is None:
         return None, None  # Filtered by metadata
+    metadata = _finish_metadata(metadata, call_metadata, content)
 
     format_type = FORMAT_MAP.get(ext, ext)
     trial = Trial(
@@ -239,30 +242,18 @@ def _merge_format_issues(metadata: dict, parser_quality_issues: List[str]) -> No
         metadata["formatIssues"] = format_issues
 
 
-# Sidecar keys kept out of results.json: per-attempt records carrying the providers' raw
-# usage and timing figures, which stay in the sidecar only.
-SIDECAR_ONLY_KEYS = {"attempts"}
-
-
-def _merge_sidecar_metadata(file_path: Path, metadata: dict) -> None:
-    """Merge the sidecar meta/<stem>.meta.json next to file_path, if it exists, into metadata:
-    every key except SIDECAR_ONLY_KEYS (responseComplete, incompleteReason, maxOutputTokens,
-    effort, and the normalized usage and timing). An unreadable sidecar is reported and skipped."""
-    meta_path = file_path.parent / META_SUBDIR / (file_path.stem + ".meta.json")
-    if not meta_path.exists():
+def _merge_call_metadata(metadata: dict, call_metadata: Optional[dict], content: str) -> None:
+    """Merge the trial's call-log fields (responseComplete, incompleteReason, maxOutputTokens,
+    effort, servedModel, usage, timing) into metadata, adding usage.outputChars (the length
+    of the saved text). Nothing is added for a file with no call-log records."""
+    if not call_metadata:
         return
-
-    try:
-        with open(meta_path, 'r', encoding='utf-8') as mf:
-            file_meta = json.load(mf)
-    except (OSError, ValueError) as e:
-        click.echo(f"Warning: could not read sidecar {meta_path}: {e}", err=True)
-        return
-    metadata.update({key: value for key, value in file_meta.items() if key not in SIDECAR_ONLY_KEYS})
+    metadata.update(call_metadata)
+    metadata["usage"] = {**call_metadata.get("usage", {}), "outputChars": len(content)}
 
 
 def _flag_incomplete_response(metadata: dict) -> None:
-    """Report a response the model did not finish (sidecar responseComplete false, e.g.
+    """Report a response the model did not finish (call log: responseComplete false, e.g.
     cut off at the output-token cap) as the "incomplete-response" quality issue."""
     if metadata.get("responseComplete") is False:
         metadata.setdefault("formatIssues", []).append("incomplete-response")
@@ -300,7 +291,8 @@ def _parse_and_build_file_metadata(
     max_item_length: int,
     options
 ) -> Tuple[Optional[List[str]], Optional[dict], Optional[list]]:
-    """Parse file content and build complete metadata.
+    """Parse file content and build its metadata from the content and the filename (the
+    call-log fields are added afterwards by _finish_metadata).
 
     Returns (items, metadata, source_items) or (None, None, None) if filtered out.
     source_items is a copy of the parser's items taken before cleanup (process_and_track)."""
@@ -327,14 +319,18 @@ def _parse_and_build_file_metadata(
     _merge_cleanup_metadata(metadata, codeblock_cleanups, parser_cleanups)
     _merge_format_issues(metadata, parser_quality_issues)
 
-    # Merge filename and sidecar metadata
+    # Merge filename metadata
     metadata.update(filename_metadata)
-    _merge_sidecar_metadata(file_path, metadata)
-    _flag_incomplete_response(metadata)
-
     metadata.update(_duplicate_counts(items))
-    metadata = reorder_metadata(metadata)
     return items, metadata, source_items
+
+
+def _finish_metadata(metadata: dict, call_metadata: Optional[dict], content: str) -> dict:
+    """Add the trial's call-log fields (see _merge_call_metadata), flag an incomplete
+    response, and return the metadata in its standard key order."""
+    _merge_call_metadata(metadata, call_metadata, content)
+    _flag_incomplete_response(metadata)
+    return reorder_metadata(metadata)
 
 
 def update_aggregations_from_trial(trial: Trial, state: AggregationState) -> None:
@@ -404,22 +400,37 @@ def _process_loaded_trial(trial: Trial, state: AggregationState) -> None:
     click.echo(f"Loaded: {trial.filename} ({len(trial.items)} items)")
 
 
+def _load_call_metadata(file_paths: List[Path]) -> dict:
+    """Call-log fields for every output file among file_paths: stem -> trial metadata."""
+    stems = [p.stem for p in file_paths if _is_output_file_name(p.name)]
+    click.echo(f"Reading the call log for {len(stems)} output files...")
+    call_metadata = trial_call_metadata(stems)
+    click.echo(f"Call log: records found for {len(call_metadata)} of {len(stems)} output files "
+               f"(outputs made before the call log have none)")
+    return call_metadata
+
+
 def collect_trials(
     max_item_length: int,
     verbose: bool,
     options,
     state: AggregationState
 ) -> Tuple[List[Trial], int]:
-    """Scan the result files in options.target_dir and load them as Trial objects.
+    """Scan the result files in options.target_dir and load them as Trial objects, with each
+    one's call-log fields (read from MongoDB in one pass before the files are parsed).
 
     Returns (trials, file_count).
-    Tracks skipped files and reports progress."""
+    Tracks skipped files and reports progress.
+    Raises call_log.CallLogUnavailable if MongoDB cannot be read."""
     trials = []
     file_count = 0
+    file_paths = sorted(options.target_dir.iterdir())
+    call_metadata = _load_call_metadata(file_paths)
 
-    for file_path in sorted(options.target_dir.iterdir()):
+    for file_path in file_paths:
         try:
-            trial, skip_reason = create_trial_from_file(file_path, max_item_length, options)
+            trial, skip_reason = create_trial_from_file(file_path, max_item_length, options,
+                                                        call_metadata.get(file_path.stem))
 
             if trial is None:
                 if skip_reason:
