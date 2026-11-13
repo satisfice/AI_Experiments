@@ -134,6 +134,14 @@ class LocalModelTests(unittest.TestCase):
     """Ollama: routing from models.json, streaming with the time limit, token estimates,
     and the settings check against what Ollama reports."""
 
+    def test_filename_form_keeps_tags_apart(self):
+        from config import find_model_entry, sanitize_model_name, sanitized_name_collisions
+        self.assertEqual(("qwen3_14b", "qwen31_4b", "deepseekr1_8b"),
+                         tuple(sanitize_model_name(n) for n in ("qwen3:14b", "qwen3.1:4b", "deepseek-r1:8b")))
+        self.assertEqual([], sanitized_name_collisions())
+        self.assertIsNotNone(find_model_entry("llama318b"))   # pre-2026-11-13 filenames still match
+        self.assertIsNotNone(find_model_entry("llama31_8b"))
+
     def test_provider_comes_from_models_json(self):
         self.assertIs(providers.invoke_ollama, providers.get_provider("gpt-oss:20b"))  # name starts "gpt-"
         self.assertIs(providers.invoke_openai, providers.get_provider("gpt41mini"))

@@ -643,3 +643,10 @@ CLAUDE: Second group (#6, #5, #4) done.
 - summarize adds temperatureSource / temperatureSent / defaultTemperature and runConditions to each trial; set_report shows how temperature applied per set.
 - Tests: 101 pass. Live run localcheck2 (qwen3:8b, llama3.1:8b at 0.3) kept.
 - Finding: qwen3:8b at 0.3 thought for the whole 60 s (about 2,200 tokens) and wrote no answer; saved empty and incomplete (time-limit).
+
+CLAUDE: Third group (#8, #9, #10; #7 paused) done.
+- #8: filename form now turns ':' and '/' into '_' (qwen3:8b -> qwen3_8b), so qwen3:14b and qwen3.1:4b no longer collide. Old forms are still matched for colors and settings; experiment.py stops if two models in models.json would share a form. New local-model outputs are named differently from old ones (llama318b -> llama31_8b), so resume does not find old files.
+- #9: a timeout unloads the model only for Ollama models.
+- #10: prompt files and models.json/formats.json are read as UTF-8.
+- #7 recorded as Claude's own TODO (memory), paused until prompt variations move into one file.
+- Snapshot diffs checked: only filenames and manifest item ids changed.

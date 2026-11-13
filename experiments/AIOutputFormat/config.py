@@ -9,7 +9,7 @@ from typing import Optional
 def load_formats_config():
     """Load format configuration from formats.json."""
     config_path = os.path.join(os.path.dirname(__file__), 'formats.json')
-    with open(config_path, 'r') as f:
+    with open(config_path, 'r', encoding='utf-8') as f:
         return json.load(f)
 
 
@@ -18,22 +18,39 @@ _formats_config = load_formats_config()
 FORMAT_EXTENSIONS = {fmt: info['extension'] for fmt, info in _formats_config.items()}
 VALID_FORMATS = list(FORMAT_EXTENSIONS.keys())
 
-# Model name sanitization: remove punctuation for filename
-PUNCTUATION_REMOVE = {
-    '.': '',
-    ':': '',
-    '/': '',
-    '\\': '',
-    '-': '',
-}
+# Model name -> the form used in output filenames. Hyphens must go (filenames are split on
+# '-'). Since 2026-11-13 the tag separator ':' and namespace '/' become '_' instead of being
+# removed, so qwen3:14b (qwen3_14b) and qwen3.1:4b (qwen31_4b) no longer share a name.
+FILENAME_REPLACEMENTS = {':': '_', '/': '_', '\\': '_', '.': '', '-': ''}
+# The rule before 2026-11-13 (every one of these removed); older output files use it.
+LEGACY_FILENAME_REPLACEMENTS = {'.': '', ':': '', '/': '', '\\': '', '-': ''}
+
+
+def _replace_all(name: str, replacements: dict) -> str:
+    for char, replacement in replacements.items():
+        name = name.replace(char, replacement)
+    return name
 
 
 def sanitize_model_name(model_name: str) -> str:
-    """Remove punctuation from model name for filename."""
-    result = model_name
-    for char, replacement in PUNCTUATION_REMOVE.items():
-        result = result.replace(char, replacement)
-    return result
+    """Model name as it appears in output filenames, e.g. 'qwen3:8b' -> 'qwen3_8b'."""
+    return _replace_all(model_name, FILENAME_REPLACEMENTS)
+
+
+def legacy_sanitized_name(model_name: str) -> str:
+    """Filename form used before 2026-11-13, e.g. 'qwen3:8b' -> 'qwen38b'."""
+    return _replace_all(model_name, LEGACY_FILENAME_REPLACEMENTS)
+
+
+def sanitized_name_collisions() -> list:
+    """Groups of configured model names (any provider) that share a filename form; their
+    outputs could not be told apart. Empty when there are none."""
+    by_name: dict = {}
+    for provider_config in load_models_config().values():
+        for shortcut, entry in provider_config.get('models', {}).items():
+            full_name = entry.get('name', shortcut) if isinstance(entry, dict) else entry
+            by_name.setdefault(sanitize_model_name(full_name), set()).add(full_name)
+    return [sorted(names) for names in by_name.values() if len(names) > 1]
 
 
 SETTINGS_KEY = "settings"         # models.json section for run-wide settings; every other top-level key is a provider
@@ -48,7 +65,7 @@ NUM_CTX_MARGIN = 2048                   # default num_ctx = output cap + this, f
 def load_models_file() -> dict:
     """Whole models.json, including the "settings" section. For tools that write the file back."""
     config_path = os.path.join(os.path.dirname(__file__), 'models.json')
-    with open(config_path, 'r') as f:
+    with open(config_path, 'r', encoding='utf-8') as f:
         return json.load(f)
 
 
@@ -131,9 +148,9 @@ def resolve_model_name(model_shortcut: str) -> str:
 
 
 def _entry_matches(model_identifier: str, shortcut: str, full_name: str) -> bool:
-    """True if model_identifier is the shortcut, the full name, or the sanitized
-    (filename) form of the full name."""
-    return model_identifier in (shortcut, full_name, sanitize_model_name(full_name))
+    """True if model_identifier is the shortcut, the full name, or the filename form of the
+    full name (current or pre-2026-11-13 rule, so older output files still match)."""
+    return model_identifier in (shortcut, full_name, sanitize_model_name(full_name), legacy_sanitized_name(full_name))
 
 
 def find_model_entry(model_identifier: str) -> Optional[dict]:

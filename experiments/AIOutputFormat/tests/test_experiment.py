@@ -345,7 +345,7 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         attempts = [m["attempt"] for m in fake.log_metas]
         self.assertEqual([1, 2, 3, 4], attempts)  # initial attempt plus MAX_GENERATION_RETRIES
         first = fake.log_metas[0]
-        self.assertEqual("20260101000001-e1-p1-fs-llama318b-t01-01", first["outputFile"])
+        self.assertEqual("20260101000001-e1-p1-fs-llama31_8b-t01-01", first["outputFile"])
         self.assertEqual({"trial"}, {m["purpose"] for m in fake.log_metas})
         self.assertEqual(1, len({m["outputFile"] for m in fake.log_metas}))
         manifest = next((self.tmp / "runs").glob("*.manifest.json"))

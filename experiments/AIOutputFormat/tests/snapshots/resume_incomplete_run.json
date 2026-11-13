@@ -15,21 +15,21 @@
       "Manifest: runs/<RUNID>.manifest.json (12 outputs: 0 already present, 12 to generate)",
       "Progress log: runs/<RUNID>.progress.log",
       "Processing prompt file 1/2, iteration 1/1, format json...",
-      "Saved: results/20260101000001-e1-p1-fs-llama318b-t01-01.json",
+      "Saved: results/20260101000001-e1-p1-fs-llama31_8b-t01-01.json",
       "Processing prompt file 1/2, iteration 1/1, format txt...",
-      "Saved: results/20260101000002-e1-p1-fs-llama318b-t01-01.txt",
+      "Saved: results/20260101000002-e1-p1-fs-llama31_8b-t01-01.txt",
       "Processing prompt file 2/2, iteration 1/1, format json...",
-      "Saved: results/20260101000003-e1-p2-fs-llama318b-t01-01.json",
+      "Saved: results/20260101000003-e1-p2-fs-llama31_8b-t01-01.json",
       "Processing prompt file 2/2, iteration 1/1, format txt...",
-      "Saved: results/20260101000004-e1-p2-fs-llama318b-t01-01.txt",
+      "Saved: results/20260101000004-e1-p2-fs-llama31_8b-t01-01.txt",
       "Processing prompt file 1/2, iteration 1/1, format json...",
-      "Saved: results/20260101000005-e1-p1-fs-llama318b-t08-01.json",
+      "Saved: results/20260101000005-e1-p1-fs-llama31_8b-t08-01.json",
       "Processing prompt file 1/2, iteration 1/1, format txt...",
-      "Saved: results/20260101000006-e1-p1-fs-llama318b-t08-01.txt",
+      "Saved: results/20260101000006-e1-p1-fs-llama31_8b-t08-01.txt",
       "Processing prompt file 2/2, iteration 1/1, format json...",
-      "Saved: results/20260101000007-e1-p2-fs-llama318b-t08-01.json",
+      "Saved: results/20260101000007-e1-p2-fs-llama31_8b-t08-01.json",
       "Processing prompt file 2/2, iteration 1/1, format txt...",
-      "Saved: results/20260101000008-e1-p2-fs-llama318b-t08-01.txt",
+      "Saved: results/20260101000008-e1-p2-fs-llama31_8b-t08-01.txt",
       "Experiment log saved: results/20260101000001-e1.log",
       "Note: claude-haiku-4-5-20251001 does not support temperature. Running once with default settings.",
       "Processing prompt file 1/2, iteration 1/1, format json...",
@@ -71,37 +71,37 @@
       "Manifest: runs/<RUNID>.manifest.json (36 outputs: 12 already present, 24 to generate)",
       "Progress log: runs/<RUNID>.progress.log",
       "Processing prompt file 1/2, iteration 2/3, format json...",
-      "Saved: results/20260101000001-e1-p1-fs-llama318b-t01-02.json",
+      "Saved: results/20260101000001-e1-p1-fs-llama31_8b-t01-02.json",
       "Processing prompt file 1/2, iteration 3/3, format json...",
-      "Saved: results/20260101000001-e1-p1-fs-llama318b-t01-03.json",
+      "Saved: results/20260101000001-e1-p1-fs-llama31_8b-t01-03.json",
       "Processing prompt file 1/2, iteration 2/3, format txt...",
-      "Saved: results/20260101000002-e1-p1-fs-llama318b-t01-02.txt",
+      "Saved: results/20260101000002-e1-p1-fs-llama31_8b-t01-02.txt",
       "Processing prompt file 1/2, iteration 3/3, format txt...",
-      "Saved: results/20260101000002-e1-p1-fs-llama318b-t01-03.txt",
+      "Saved: results/20260101000002-e1-p1-fs-llama31_8b-t01-03.txt",
       "Processing prompt file 2/2, iteration 2/3, format json...",
-      "Saved: results/20260101000003-e1-p2-fs-llama318b-t01-02.json",
+      "Saved: results/20260101000003-e1-p2-fs-llama31_8b-t01-02.json",
       "Processing prompt file 2/2, iteration 3/3, format json...",
-      "Saved: results/20260101000003-e1-p2-fs-llama318b-t01-03.json",
+      "Saved: results/20260101000003-e1-p2-fs-llama31_8b-t01-03.json",
       "Processing prompt file 2/2, iteration 2/3, format txt...",
-      "Saved: results/20260101000004-e1-p2-fs-llama318b-t01-02.txt",
+      "Saved: results/20260101000004-e1-p2-fs-llama31_8b-t01-02.txt",
       "Processing prompt file 2/2, iteration 3/3, format txt...",
-      "Saved: results/20260101000004-e1-p2-fs-llama318b-t01-03.txt",
+      "Saved: results/20260101000004-e1-p2-fs-llama31_8b-t01-03.txt",
       "Processing prompt file 1/2, iteration 2/3, format json...",
-      "Saved: results/20260101000005-e1-p1-fs-llama318b-t08-02.json",
+      "Saved: results/20260101000005-e1-p1-fs-llama31_8b-t08-02.json",
       "Processing prompt file 1/2, iteration 3/3, format json...",
-      "Saved: results/20260101000005-e1-p1-fs-llama318b-t08-03.json",
+      "Saved: results/20260101000005-e1-p1-fs-llama31_8b-t08-03.json",
       "Processing prompt file 1/2, iteration 2/3, format txt...",
-      "Saved: results/20260101000006-e1-p1-fs-llama318b-t08-02.txt",
+      "Saved: results/20260101000006-e1-p1-fs-llama31_8b-t08-02.txt",
       "Processing prompt file 1/2, iteration 3/3, format txt...",
-      "Saved: results/20260101000006-e1-p1-fs-llama318b-t08-03.txt",
+      "Saved: results/20260101000006-e1-p1-fs-llama31_8b-t08-03.txt",
       "Processing prompt file 2/2, iteration 2/3, format json...",
-      "Saved: results/20260101000007-e1-p2-fs-llama318b-t08-02.json",
+      "Saved: results/20260101000007-e1-p2-fs-llama31_8b-t08-02.json",
       "Processing prompt file 2/2, iteration 3/3, format json...",
-      "Saved: results/20260101000007-e1-p2-fs-llama318b-t08-03.json",
+      "Saved: results/20260101000007-e1-p2-fs-llama31_8b-t08-03.json",
       "Processing prompt file 2/2, iteration 2/3, format txt...",
-      "Saved: results/20260101000008-e1-p2-fs-llama318b-t08-02.txt",
+      "Saved: results/20260101000008-e1-p2-fs-llama31_8b-t08-02.txt",
       "Processing prompt file 2/2, iteration 3/3, format txt...",
-      "Saved: results/20260101000008-e1-p2-fs-llama318b-t08-03.txt",
+      "Saved: results/20260101000008-e1-p2-fs-llama31_8b-t08-03.txt",
       "Experiment log updated: results/20260101000001-e1.log",
       "Note: claude-haiku-4-5-20251001 does not support temperature. Running once with default settings.",
       "Processing prompt file 1/2, iteration 2/3, format json...",
@@ -128,31 +128,31 @@
     ]
   ],
   "files": {
-    "results/20260101000001-e1-p1-fs-llama318b-t01-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.1\ncafé",
-    "results/20260101000001-e1-p1-fs-llama318b-t01-02.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.1\ncafé",
-    "results/20260101000001-e1-p1-fs-llama318b-t01-03.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.1\ncafé",
-    "results/20260101000001-e1.log": "Experiment Log\n==============\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: llama3.1:8b\nPrompt(s): p1.prompt, p2.prompt\nFormat(s): json, txt\nFormat hardness: soft\nTemperature(s): 01, 08\nIterations: 1\n\nFiles generated per combination (this run):\n  temperature 01, prompt p1.prompt: 2\n  temperature 01, prompt p2.prompt: 2\n  temperature 08, prompt p1.prompt: 2\n  temperature 08, prompt p2.prompt: 2\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000001-e1-p1-fs-llama318b-t01-01.json\n  - 20260101000003-e1-p2-fs-llama318b-t01-01.json\n  - 20260101000005-e1-p1-fs-llama318b-t08-01.json\n  - 20260101000007-e1-p2-fs-llama318b-t08-01.json\n\nTotal Files Generated: 8\nFiles with Non-ASCII Characters: 4\n\n\nExperiment Log (later run: resume or re-run)\n=============================================\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: llama3.1:8b\nPrompt(s): p1.prompt, p2.prompt\nFormat(s): json, txt\nFormat hardness: soft\nTemperature(s): 01, 08\nIterations: 3\n\nFiles generated per combination (this run):\n  temperature 01, prompt p1.prompt: 4\n  temperature 01, prompt p2.prompt: 4\n  temperature 08, prompt p1.prompt: 4\n  temperature 08, prompt p2.prompt: 4\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000001-e1-p1-fs-llama318b-t01-02.json\n  - 20260101000001-e1-p1-fs-llama318b-t01-03.json\n  - 20260101000003-e1-p2-fs-llama318b-t01-02.json\n  - 20260101000003-e1-p2-fs-llama318b-t01-03.json\n  - 20260101000005-e1-p1-fs-llama318b-t08-02.json\n  - 20260101000005-e1-p1-fs-llama318b-t08-03.json\n  - 20260101000007-e1-p2-fs-llama318b-t08-02.json\n  - 20260101000007-e1-p2-fs-llama318b-t08-03.json\n\nTotal Files Generated: 16\nFiles with Non-ASCII Characters: 8\n",
-    "results/20260101000002-e1-p1-fs-llama318b-t01-01.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=60\ntemperature=0.1",
-    "results/20260101000002-e1-p1-fs-llama318b-t01-02.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=60\ntemperature=0.1",
-    "results/20260101000002-e1-p1-fs-llama318b-t01-03.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=60\ntemperature=0.1",
-    "results/20260101000003-e1-p2-fs-llama318b-t01-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=69\ntemperature=0.1\ncafé",
-    "results/20260101000003-e1-p2-fs-llama318b-t01-02.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=69\ntemperature=0.1\ncafé",
-    "results/20260101000003-e1-p2-fs-llama318b-t01-03.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=69\ntemperature=0.1\ncafé",
-    "results/20260101000004-e1-p2-fs-llama318b-t01-01.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=75\ntemperature=0.1",
-    "results/20260101000004-e1-p2-fs-llama318b-t01-02.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=75\ntemperature=0.1",
-    "results/20260101000004-e1-p2-fs-llama318b-t01-03.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=75\ntemperature=0.1",
-    "results/20260101000005-e1-p1-fs-llama318b-t08-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.8\ncafé",
-    "results/20260101000005-e1-p1-fs-llama318b-t08-02.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.8\ncafé",
-    "results/20260101000005-e1-p1-fs-llama318b-t08-03.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.8\ncafé",
-    "results/20260101000006-e1-p1-fs-llama318b-t08-01.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=60\ntemperature=0.8",
-    "results/20260101000006-e1-p1-fs-llama318b-t08-02.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=60\ntemperature=0.8",
-    "results/20260101000006-e1-p1-fs-llama318b-t08-03.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=60\ntemperature=0.8",
-    "results/20260101000007-e1-p2-fs-llama318b-t08-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=69\ntemperature=0.8\ncafé",
-    "results/20260101000007-e1-p2-fs-llama318b-t08-02.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=69\ntemperature=0.8\ncafé",
-    "results/20260101000007-e1-p2-fs-llama318b-t08-03.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=69\ntemperature=0.8\ncafé",
-    "results/20260101000008-e1-p2-fs-llama318b-t08-01.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=75\ntemperature=0.8",
-    "results/20260101000008-e1-p2-fs-llama318b-t08-02.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=75\ntemperature=0.8",
-    "results/20260101000008-e1-p2-fs-llama318b-t08-03.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=75\ntemperature=0.8",
+    "results/20260101000001-e1-p1-fs-llama31_8b-t01-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.1\ncafé",
+    "results/20260101000001-e1-p1-fs-llama31_8b-t01-02.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.1\ncafé",
+    "results/20260101000001-e1-p1-fs-llama31_8b-t01-03.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.1\ncafé",
+    "results/20260101000001-e1.log": "Experiment Log\n==============\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: llama3.1:8b\nPrompt(s): p1.prompt, p2.prompt\nFormat(s): json, txt\nFormat hardness: soft\nTemperature(s): 01, 08\nIterations: 1\n\nFiles generated per combination (this run):\n  temperature 01, prompt p1.prompt: 2\n  temperature 01, prompt p2.prompt: 2\n  temperature 08, prompt p1.prompt: 2\n  temperature 08, prompt p2.prompt: 2\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000001-e1-p1-fs-llama31_8b-t01-01.json\n  - 20260101000003-e1-p2-fs-llama31_8b-t01-01.json\n  - 20260101000005-e1-p1-fs-llama31_8b-t08-01.json\n  - 20260101000007-e1-p2-fs-llama31_8b-t08-01.json\n\nTotal Files Generated: 8\nFiles with Non-ASCII Characters: 4\n\n\nExperiment Log (later run: resume or re-run)\n=============================================\n\nTimestamp: 20260101000001\nExperiment: e1\nModel: llama3.1:8b\nPrompt(s): p1.prompt, p2.prompt\nFormat(s): json, txt\nFormat hardness: soft\nTemperature(s): 01, 08\nIterations: 3\n\nFiles generated per combination (this run):\n  temperature 01, prompt p1.prompt: 4\n  temperature 01, prompt p2.prompt: 4\n  temperature 08, prompt p1.prompt: 4\n  temperature 08, prompt p2.prompt: 4\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000001-e1-p1-fs-llama31_8b-t01-02.json\n  - 20260101000001-e1-p1-fs-llama31_8b-t01-03.json\n  - 20260101000003-e1-p2-fs-llama31_8b-t01-02.json\n  - 20260101000003-e1-p2-fs-llama31_8b-t01-03.json\n  - 20260101000005-e1-p1-fs-llama31_8b-t08-02.json\n  - 20260101000005-e1-p1-fs-llama31_8b-t08-03.json\n  - 20260101000007-e1-p2-fs-llama31_8b-t08-02.json\n  - 20260101000007-e1-p2-fs-llama31_8b-t08-03.json\n\nTotal Files Generated: 16\nFiles with Non-ASCII Characters: 8\n",
+    "results/20260101000002-e1-p1-fs-llama31_8b-t01-01.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=60\ntemperature=0.1",
+    "results/20260101000002-e1-p1-fs-llama31_8b-t01-02.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=60\ntemperature=0.1",
+    "results/20260101000002-e1-p1-fs-llama31_8b-t01-03.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=60\ntemperature=0.1",
+    "results/20260101000003-e1-p2-fs-llama31_8b-t01-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=69\ntemperature=0.1\ncafé",
+    "results/20260101000003-e1-p2-fs-llama31_8b-t01-02.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=69\ntemperature=0.1\ncafé",
+    "results/20260101000003-e1-p2-fs-llama31_8b-t01-03.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=69\ntemperature=0.1\ncafé",
+    "results/20260101000004-e1-p2-fs-llama31_8b-t01-01.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=75\ntemperature=0.1",
+    "results/20260101000004-e1-p2-fs-llama31_8b-t01-02.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=75\ntemperature=0.1",
+    "results/20260101000004-e1-p2-fs-llama31_8b-t01-03.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=75\ntemperature=0.1",
+    "results/20260101000005-e1-p1-fs-llama31_8b-t08-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.8\ncafé",
+    "results/20260101000005-e1-p1-fs-llama31_8b-t08-02.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.8\ncafé",
+    "results/20260101000005-e1-p1-fs-llama31_8b-t08-03.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=54\ntemperature=0.8\ncafé",
+    "results/20260101000006-e1-p1-fs-llama31_8b-t08-01.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=60\ntemperature=0.8",
+    "results/20260101000006-e1-p1-fs-llama31_8b-t08-02.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=60\ntemperature=0.8",
+    "results/20260101000006-e1-p1-fs-llama31_8b-t08-03.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=60\ntemperature=0.8",
+    "results/20260101000007-e1-p2-fs-llama31_8b-t08-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=69\ntemperature=0.8\ncafé",
+    "results/20260101000007-e1-p2-fs-llama31_8b-t08-02.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=69\ntemperature=0.8\ncafé",
+    "results/20260101000007-e1-p2-fs-llama31_8b-t08-03.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=69\ntemperature=0.8\ncafé",
+    "results/20260101000008-e1-p2-fs-llama31_8b-t08-01.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=75\ntemperature=0.8",
+    "results/20260101000008-e1-p2-fs-llama31_8b-t08-02.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=75\ntemperature=0.8",
+    "results/20260101000008-e1-p2-fs-llama31_8b-t08-03.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=75\ntemperature=0.8",
     "results/20260101000009-e1-p1-fs-claudehaiku4520251001-txx-01.json": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=54\ntemperature=None\ncafé",
     "results/20260101000009-e1-p1-fs-claudehaiku4520251001-txx-02.json": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=54\ntemperature=None\ncafé",
     "results/20260101000009-e1-p1-fs-claudehaiku4520251001-txx-03.json": "cat\ndog\nmodel=claude-haiku-4-5-20251001\nprompt_chars=54\ntemperature=None\ncafé",
@@ -199,35 +199,35 @@
     "run1": {
       "items": [
         [
-          "llama318b/e1/p1/fs/json/t01/01",
+          "llama31_8b/e1/p1/fs/json/t01/01",
           false
         ],
         [
-          "llama318b/e1/p1/fs/json/t08/01",
+          "llama31_8b/e1/p1/fs/json/t08/01",
           false
         ],
         [
-          "llama318b/e1/p1/fs/txt/t01/01",
+          "llama31_8b/e1/p1/fs/txt/t01/01",
           false
         ],
         [
-          "llama318b/e1/p1/fs/txt/t08/01",
+          "llama31_8b/e1/p1/fs/txt/t08/01",
           false
         ],
         [
-          "llama318b/e1/p2/fs/json/t01/01",
+          "llama31_8b/e1/p2/fs/json/t01/01",
           false
         ],
         [
-          "llama318b/e1/p2/fs/json/t08/01",
+          "llama31_8b/e1/p2/fs/json/t08/01",
           false
         ],
         [
-          "llama318b/e1/p2/fs/txt/t01/01",
+          "llama31_8b/e1/p2/fs/txt/t01/01",
           false
         ],
         [
-          "llama318b/e1/p2/fs/txt/t08/01",
+          "llama31_8b/e1/p2/fs/txt/t08/01",
           false
         ],
         [
@@ -249,14 +249,14 @@
       ],
       "progress_log": [
         "<TIME> RUN STARTED manifest=runs/<RUNID>.manifest.json items=12 already_present=0 to_generate=12",
-        "<TIME> DONE [1/12] llama318b/e1/p1/fs/json/t01/01 -> 20260101000001-e1-p1-fs-llama318b-t01-01.json (complete)",
-        "<TIME> DONE [2/12] llama318b/e1/p1/fs/txt/t01/01 -> 20260101000002-e1-p1-fs-llama318b-t01-01.txt (complete)",
-        "<TIME> DONE [3/12] llama318b/e1/p2/fs/json/t01/01 -> 20260101000003-e1-p2-fs-llama318b-t01-01.json (complete)",
-        "<TIME> DONE [4/12] llama318b/e1/p2/fs/txt/t01/01 -> 20260101000004-e1-p2-fs-llama318b-t01-01.txt (complete)",
-        "<TIME> DONE [5/12] llama318b/e1/p1/fs/json/t08/01 -> 20260101000005-e1-p1-fs-llama318b-t08-01.json (complete)",
-        "<TIME> DONE [6/12] llama318b/e1/p1/fs/txt/t08/01 -> 20260101000006-e1-p1-fs-llama318b-t08-01.txt (complete)",
-        "<TIME> DONE [7/12] llama318b/e1/p2/fs/json/t08/01 -> 20260101000007-e1-p2-fs-llama318b-t08-01.json (complete)",
-        "<TIME> DONE [8/12] llama318b/e1/p2/fs/txt/t08/01 -> 20260101000008-e1-p2-fs-llama318b-t08-01.txt (complete)",
+        "<TIME> DONE [1/12] llama31_8b/e1/p1/fs/json/t01/01 -> 20260101000001-e1-p1-fs-llama31_8b-t01-01.json (complete)",
+        "<TIME> DONE [2/12] llama31_8b/e1/p1/fs/txt/t01/01 -> 20260101000002-e1-p1-fs-llama31_8b-t01-01.txt (complete)",
+        "<TIME> DONE [3/12] llama31_8b/e1/p2/fs/json/t01/01 -> 20260101000003-e1-p2-fs-llama31_8b-t01-01.json (complete)",
+        "<TIME> DONE [4/12] llama31_8b/e1/p2/fs/txt/t01/01 -> 20260101000004-e1-p2-fs-llama31_8b-t01-01.txt (complete)",
+        "<TIME> DONE [5/12] llama31_8b/e1/p1/fs/json/t08/01 -> 20260101000005-e1-p1-fs-llama31_8b-t08-01.json (complete)",
+        "<TIME> DONE [6/12] llama31_8b/e1/p1/fs/txt/t08/01 -> 20260101000006-e1-p1-fs-llama31_8b-t08-01.txt (complete)",
+        "<TIME> DONE [7/12] llama31_8b/e1/p2/fs/json/t08/01 -> 20260101000007-e1-p2-fs-llama31_8b-t08-01.json (complete)",
+        "<TIME> DONE [8/12] llama31_8b/e1/p2/fs/txt/t08/01 -> 20260101000008-e1-p2-fs-llama31_8b-t08-01.txt (complete)",
         "<TIME> DONE [9/12] claudehaiku4520251001/e1/p1/fs/json/txx/01 -> 20260101000009-e1-p1-fs-claudehaiku4520251001-txx-01.json (complete)",
         "<TIME> DONE [10/12] claudehaiku4520251001/e1/p1/fs/txt/txx/01 -> 20260101000010-e1-p1-fs-claudehaiku4520251001-txx-01.txt (complete)",
         "<TIME> DONE [11/12] claudehaiku4520251001/e1/p2/fs/json/txx/01 -> 20260101000011-e1-p2-fs-claudehaiku4520251001-txx-01.json (complete)",
@@ -267,99 +267,99 @@
     "run2": {
       "items": [
         [
-          "llama318b/e1/p1/fs/json/t01/01",
+          "llama31_8b/e1/p1/fs/json/t01/01",
           true
         ],
         [
-          "llama318b/e1/p1/fs/json/t01/02",
+          "llama31_8b/e1/p1/fs/json/t01/02",
           false
         ],
         [
-          "llama318b/e1/p1/fs/json/t01/03",
+          "llama31_8b/e1/p1/fs/json/t01/03",
           false
         ],
         [
-          "llama318b/e1/p1/fs/json/t08/01",
+          "llama31_8b/e1/p1/fs/json/t08/01",
           true
         ],
         [
-          "llama318b/e1/p1/fs/json/t08/02",
+          "llama31_8b/e1/p1/fs/json/t08/02",
           false
         ],
         [
-          "llama318b/e1/p1/fs/json/t08/03",
+          "llama31_8b/e1/p1/fs/json/t08/03",
           false
         ],
         [
-          "llama318b/e1/p1/fs/txt/t01/01",
+          "llama31_8b/e1/p1/fs/txt/t01/01",
           true
         ],
         [
-          "llama318b/e1/p1/fs/txt/t01/02",
+          "llama31_8b/e1/p1/fs/txt/t01/02",
           false
         ],
         [
-          "llama318b/e1/p1/fs/txt/t01/03",
+          "llama31_8b/e1/p1/fs/txt/t01/03",
           false
         ],
         [
-          "llama318b/e1/p1/fs/txt/t08/01",
+          "llama31_8b/e1/p1/fs/txt/t08/01",
           true
         ],
         [
-          "llama318b/e1/p1/fs/txt/t08/02",
+          "llama31_8b/e1/p1/fs/txt/t08/02",
           false
         ],
         [
-          "llama318b/e1/p1/fs/txt/t08/03",
+          "llama31_8b/e1/p1/fs/txt/t08/03",
           false
         ],
         [
-          "llama318b/e1/p2/fs/json/t01/01",
+          "llama31_8b/e1/p2/fs/json/t01/01",
           true
         ],
         [
-          "llama318b/e1/p2/fs/json/t01/02",
+          "llama31_8b/e1/p2/fs/json/t01/02",
           false
         ],
         [
-          "llama318b/e1/p2/fs/json/t01/03",
+          "llama31_8b/e1/p2/fs/json/t01/03",
           false
         ],
         [
-          "llama318b/e1/p2/fs/json/t08/01",
+          "llama31_8b/e1/p2/fs/json/t08/01",
           true
         ],
         [
-          "llama318b/e1/p2/fs/json/t08/02",
+          "llama31_8b/e1/p2/fs/json/t08/02",
           false
         ],
         [
-          "llama318b/e1/p2/fs/json/t08/03",
+          "llama31_8b/e1/p2/fs/json/t08/03",
           false
         ],
         [
-          "llama318b/e1/p2/fs/txt/t01/01",
+          "llama31_8b/e1/p2/fs/txt/t01/01",
           true
         ],
         [
-          "llama318b/e1/p2/fs/txt/t01/02",
+          "llama31_8b/e1/p2/fs/txt/t01/02",
           false
         ],
         [
-          "llama318b/e1/p2/fs/txt/t01/03",
+          "llama31_8b/e1/p2/fs/txt/t01/03",
           false
         ],
         [
-          "llama318b/e1/p2/fs/txt/t08/01",
+          "llama31_8b/e1/p2/fs/txt/t08/01",
           true
         ],
         [
-          "llama318b/e1/p2/fs/txt/t08/02",
+          "llama31_8b/e1/p2/fs/txt/t08/02",
           false
         ],
         [
-          "llama318b/e1/p2/fs/txt/t08/03",
+          "llama31_8b/e1/p2/fs/txt/t08/03",
           false
         ],
         [
@@ -413,22 +413,22 @@
       ],
       "progress_log": [
         "<TIME> RUN STARTED manifest=runs/<RUNID>.manifest.json items=36 already_present=12 to_generate=24",
-        "<TIME> DONE [13/36] llama318b/e1/p1/fs/json/t01/02 -> 20260101000001-e1-p1-fs-llama318b-t01-02.json (complete)",
-        "<TIME> DONE [14/36] llama318b/e1/p1/fs/json/t01/03 -> 20260101000001-e1-p1-fs-llama318b-t01-03.json (complete)",
-        "<TIME> DONE [15/36] llama318b/e1/p1/fs/txt/t01/02 -> 20260101000002-e1-p1-fs-llama318b-t01-02.txt (complete)",
-        "<TIME> DONE [16/36] llama318b/e1/p1/fs/txt/t01/03 -> 20260101000002-e1-p1-fs-llama318b-t01-03.txt (complete)",
-        "<TIME> DONE [17/36] llama318b/e1/p2/fs/json/t01/02 -> 20260101000003-e1-p2-fs-llama318b-t01-02.json (complete)",
-        "<TIME> DONE [18/36] llama318b/e1/p2/fs/json/t01/03 -> 20260101000003-e1-p2-fs-llama318b-t01-03.json (complete)",
-        "<TIME> DONE [19/36] llama318b/e1/p2/fs/txt/t01/02 -> 20260101000004-e1-p2-fs-llama318b-t01-02.txt (complete)",
-        "<TIME> DONE [20/36] llama318b/e1/p2/fs/txt/t01/03 -> 20260101000004-e1-p2-fs-llama318b-t01-03.txt (complete)",
-        "<TIME> DONE [21/36] llama318b/e1/p1/fs/json/t08/02 -> 20260101000005-e1-p1-fs-llama318b-t08-02.json (complete)",
-        "<TIME> DONE [22/36] llama318b/e1/p1/fs/json/t08/03 -> 20260101000005-e1-p1-fs-llama318b-t08-03.json (complete)",
-        "<TIME> DONE [23/36] llama318b/e1/p1/fs/txt/t08/02 -> 20260101000006-e1-p1-fs-llama318b-t08-02.txt (complete)",
-        "<TIME> DONE [24/36] llama318b/e1/p1/fs/txt/t08/03 -> 20260101000006-e1-p1-fs-llama318b-t08-03.txt (complete)",
-        "<TIME> DONE [25/36] llama318b/e1/p2/fs/json/t08/02 -> 20260101000007-e1-p2-fs-llama318b-t08-02.json (complete)",
-        "<TIME> DONE [26/36] llama318b/e1/p2/fs/json/t08/03 -> 20260101000007-e1-p2-fs-llama318b-t08-03.json (complete)",
-        "<TIME> DONE [27/36] llama318b/e1/p2/fs/txt/t08/02 -> 20260101000008-e1-p2-fs-llama318b-t08-02.txt (complete)",
-        "<TIME> DONE [28/36] llama318b/e1/p2/fs/txt/t08/03 -> 20260101000008-e1-p2-fs-llama318b-t08-03.txt (complete)",
+        "<TIME> DONE [13/36] llama31_8b/e1/p1/fs/json/t01/02 -> 20260101000001-e1-p1-fs-llama31_8b-t01-02.json (complete)",
+        "<TIME> DONE [14/36] llama31_8b/e1/p1/fs/json/t01/03 -> 20260101000001-e1-p1-fs-llama31_8b-t01-03.json (complete)",
+        "<TIME> DONE [15/36] llama31_8b/e1/p1/fs/txt/t01/02 -> 20260101000002-e1-p1-fs-llama31_8b-t01-02.txt (complete)",
+        "<TIME> DONE [16/36] llama31_8b/e1/p1/fs/txt/t01/03 -> 20260101000002-e1-p1-fs-llama31_8b-t01-03.txt (complete)",
+        "<TIME> DONE [17/36] llama31_8b/e1/p2/fs/json/t01/02 -> 20260101000003-e1-p2-fs-llama31_8b-t01-02.json (complete)",
+        "<TIME> DONE [18/36] llama31_8b/e1/p2/fs/json/t01/03 -> 20260101000003-e1-p2-fs-llama31_8b-t01-03.json (complete)",
+        "<TIME> DONE [19/36] llama31_8b/e1/p2/fs/txt/t01/02 -> 20260101000004-e1-p2-fs-llama31_8b-t01-02.txt (complete)",
+        "<TIME> DONE [20/36] llama31_8b/e1/p2/fs/txt/t01/03 -> 20260101000004-e1-p2-fs-llama31_8b-t01-03.txt (complete)",
+        "<TIME> DONE [21/36] llama31_8b/e1/p1/fs/json/t08/02 -> 20260101000005-e1-p1-fs-llama31_8b-t08-02.json (complete)",
+        "<TIME> DONE [22/36] llama31_8b/e1/p1/fs/json/t08/03 -> 20260101000005-e1-p1-fs-llama31_8b-t08-03.json (complete)",
+        "<TIME> DONE [23/36] llama31_8b/e1/p1/fs/txt/t08/02 -> 20260101000006-e1-p1-fs-llama31_8b-t08-02.txt (complete)",
+        "<TIME> DONE [24/36] llama31_8b/e1/p1/fs/txt/t08/03 -> 20260101000006-e1-p1-fs-llama31_8b-t08-03.txt (complete)",
+        "<TIME> DONE [25/36] llama31_8b/e1/p2/fs/json/t08/02 -> 20260101000007-e1-p2-fs-llama31_8b-t08-02.json (complete)",
+        "<TIME> DONE [26/36] llama31_8b/e1/p2/fs/json/t08/03 -> 20260101000007-e1-p2-fs-llama31_8b-t08-03.json (complete)",
+        "<TIME> DONE [27/36] llama31_8b/e1/p2/fs/txt/t08/02 -> 20260101000008-e1-p2-fs-llama31_8b-t08-02.txt (complete)",
+        "<TIME> DONE [28/36] llama31_8b/e1/p2/fs/txt/t08/03 -> 20260101000008-e1-p2-fs-llama31_8b-t08-03.txt (complete)",
         "<TIME> DONE [29/36] claudehaiku4520251001/e1/p1/fs/json/txx/02 -> 20260101000009-e1-p1-fs-claudehaiku4520251001-txx-02.json (complete)",
         "<TIME> DONE [30/36] claudehaiku4520251001/e1/p1/fs/json/txx/03 -> 20260101000009-e1-p1-fs-claudehaiku4520251001-txx-03.json (complete)",
         "<TIME> DONE [31/36] claudehaiku4520251001/e1/p1/fs/txt/txx/02 -> 20260101000010-e1-p1-fs-claudehaiku4520251001-txx-02.txt (complete)",

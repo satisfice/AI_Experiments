@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import click
 
 from call_log import TEST_ROUTINE, CallLogUnavailable, ensure_call_log
-from config import (VALID_FORMATS, get_available_models, get_format_instruction,
+from config import (VALID_FORMATS, get_available_models, get_format_instruction, get_model_provider,
                     get_model_timeout, model_supports_temperature, parse_temperature,
                     resolve_model_name)
 from model_checks import check_models_available
@@ -149,15 +149,20 @@ def report(message: str, level: int = logging.INFO, err: bool = False, exc_info:
 
 
 def _handle_timeout(job: FormatJob, iteration: int, attempt: int) -> None:
-    """Report a timed-out attempt and, if retries remain, reinitialize the model."""
+    """Report a timed-out attempt and, if retries remain, reinitialize the model. Only a local
+    (Ollama) model is unloaded; for a cloud model there is nothing to unload."""
     model = job.key.model
     total_attempts = MAX_GENERATION_RETRIES + 1
     timeout_secs = get_model_timeout(model)
     report(f"TIMEOUT: {model} exceeded {timeout_secs}s on {progress_label(job)},"
            f" iteration {iteration}, attempt {attempt}/{total_attempts}", logging.ERROR, err=True)
-    if attempt <= MAX_GENERATION_RETRIES:
+    if attempt > MAX_GENERATION_RETRIES:
+        return
+    if get_model_provider(model) == "ollama":
         report(f"Reinitializing {model} before retry {attempt + 1}/{total_attempts}...", logging.WARNING)
         reinitialize_ollama_model(model)
+    else:
+        report(f"Retrying {model} ({attempt + 1}/{total_attempts})...", logging.WARNING)
 
 
 @dataclass
@@ -457,7 +462,7 @@ def load_prompt_files(prompts: tuple) -> Dict[str, str]:
     logger.info("Pre-loading prompts into cache...")
     cache = {}
     for prompt_file in prompts:
-        with open(prompt_file, 'r') as f:
+        with open(prompt_file, 'r', encoding='utf-8') as f:  # not the Windows default, cp1252
             cache[prompt_file] = f.read()
     logger.info(f"Cached {len(cache)} prompt file(s)")
     return cache

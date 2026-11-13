@@ -16,7 +16,7 @@ from typing import Dict, List, Optional
 import click
 
 from call_log import TEST_ROUTINE
-from config import get_model_provider, resolve_model_name
+from config import get_model_provider, resolve_model_name, sanitize_model_name, sanitized_name_collisions
 from experiment_prompts import present_model_access_report
 from ollama_service import ensure_ollama_running, ollama_show
 from providers import CallOptions, generate, get_provider, ollama_setting_problems
@@ -118,6 +118,19 @@ def check_local_models(models: List[str]) -> None:
     sys.exit(1)
 
 
+def check_filename_collisions() -> None:
+    """Exit with status 1 if two models in models.json have the same filename form (their
+    outputs, resume scans and summaries would be mixed up)."""
+    collisions = sanitized_name_collisions()
+    if not collisions:
+        return
+    for names in collisions:
+        report_error(f"models.json: {', '.join(names)} have the same filename form "
+                     f"({sanitize_model_name(names[0])}); rename one shortcut's model or remove it")
+    report_error("Nothing was run.")
+    sys.exit(1)
+
+
 def check_models_available(models: List[str], start_ollama: bool, assume_yes: bool) -> None:
     """Start Ollama if needed, check local models' settings, test each model, and stop if
     the user declines to continue."""
@@ -125,6 +138,7 @@ def check_models_available(models: List[str], start_ollama: bool, assume_yes: bo
     click.echo("SANITY CHECK: Testing selected model access times")
     click.echo("=" * 70 + "\n")
 
+    check_filename_collisions()
     start_ollama_if_needed(models, allowed=start_ollama)
     check_local_models(models)
     access_times = check_model_access_times(models)

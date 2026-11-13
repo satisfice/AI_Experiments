@@ -220,6 +220,12 @@ Before anything else, `experiment.py` checks that MongoDB is up for the call log
 
 Before 2026-11-13 a 404 failed every trial of that model one by one. The final summary and the progress log's last line name each skipped model and why.
 
+**Timeouts.** A timed-out attempt is retried up to 3 times. Before each retry a local model is unloaded and reloaded. Before 2026-11-13 this unload was also sent to Ollama, harmlessly, for cloud models.
+
+**Text encoding.**
+- **Prompt files** are read as UTF-8; before 2026-11-13 they were read with the Windows default, cp1252, which would have garbled any non-ASCII text.
+- **Console output** is written as UTF-8, so piped output (`experiment_server.py`, `| tail`) no longer crashes on the access report's marks.
+
 Any parameter left off the command line is prompted for interactively, offering the previous run's value (saved in `.experiment_last_run.json`) as a default. The previous-configuration display also shows that run's status, e.g. `UNFINISHED: did not finish (223 of 240 outputs present, 17 missing)`.
 
 `.experiment_last_run.json` is written when a run **starts**, with `"completed": false`, and marked `"completed": true` (plus a `"finished"` time) when it ends normally. A run that is stopped, crashes or is killed (for example by a Windows restart) therefore stays recorded as the most recent run, and is recognised as unfinished. Files written before 2026-11-07 were only saved when a run finished, so an interrupted run never replaced them.
@@ -675,7 +681,11 @@ Where:
 - `experimentname`: Experiment name
 - `promptname`: Prompt file name without extension
 - `hardness`: Format hardness -- `fs` (soft) or `fh` (hard); see `--format-hardness` under experiment.py
-- `modelname`: Sanitized model name (e.g., gpt4, llama)
+- `modelname`: The model's full name in filename form.
+  - `:` and `/` become `_`; `.` and `-` are removed (filenames are split on `-`). For example `qwen3:8b` becomes `qwen3_8b`, `deepseek-r1:8b` becomes `deepseekr1_8b`, and `gpt-4.1-mini-2025-04-14` becomes `gpt41mini20250414`.
+  - Before 2026-11-13, `:` and `/` were removed too (`qwen38b`). That let `qwen3:14b` and `qwen3.1:4b` share a name, so local models' new outputs are named differently from their old ones (`llama3.1:8b`: `llama318b` before, `llama31_8b` now).
+  - Reports still recognise both forms for colors and settings. A resume does not find old-form files, so start new runs under a new experiment name.
+  - `experiment.py` stops before running if two models in models.json would share a filename form.
 - `tNN`: Temperature component (2 digits for supported models, "xx" for unsupported)
 - `ii`: Iteration number (01-99)
 - `ext`: File extension based on format
