@@ -24,6 +24,29 @@ QWEN_SHOW = {"parameters": 'repeat_penalty 1\nstop "<|im_start|>"\nstop "<|im_en
              "model_info": {"qwen3.context_length": 40960}, "capabilities": ["completion", "thinking"]}
 
 
+class ConfigTests(unittest.TestCase):
+
+    def test_temperature_errors_keep_their_messages(self):
+        from config import parse_temperature
+        self.assertEqual((0.8, "08"), parse_temperature("08"))
+        for value, start in (("01 08", "Temperature '01 08' contains spaces"),
+                             ("x", "Temperature 'x' must be numeric"), ("25", "Temperature must be 00-20")):
+            with self.assertRaises(ValueError) as caught:
+                parse_temperature(value)
+            self.assertTrue(str(caught.exception).startswith(start), str(caught.exception))
+
+    def test_frozen_models_file_ignores_later_edits(self):
+        import config
+        with mock.patch.object(config, "_read_models_file", side_effect=[{"settings": {"max_output_tokens": 1}},
+                                                                         {"settings": {"max_output_tokens": 2}}]):
+            config.freeze_models_file()
+            try:
+                self.assertEqual(1, config.get_max_output_tokens())
+                self.assertEqual(1, config.get_max_output_tokens())  # not re-read
+            finally:
+                config._frozen_models_file = None
+
+
 class ModelfileTests(unittest.TestCase):
 
     def test_parameters_parsed(self):

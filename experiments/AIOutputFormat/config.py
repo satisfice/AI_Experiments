@@ -1,5 +1,6 @@
 # Configuration and constants
 
+import copy
 import os
 import json
 import re
@@ -62,11 +63,29 @@ DEFAULT_LOCAL_TIME_LIMIT_SECONDS = 60   # settings.local_time_limit_seconds: whe
 NUM_CTX_MARGIN = 2048                   # default num_ctx = output cap + this, for the prompt
 
 
-def load_models_file() -> dict:
-    """Whole models.json, including the "settings" section. For tools that write the file back."""
-    config_path = os.path.join(os.path.dirname(__file__), 'models.json')
-    with open(config_path, 'r', encoding='utf-8') as f:
+MODELS_FILE = os.path.join(os.path.dirname(__file__), 'models.json')
+_frozen_models_file: Optional[dict] = None   # set by freeze_models_file (experiment.py runs)
+
+
+def _read_models_file() -> dict:
+    with open(MODELS_FILE, 'r', encoding='utf-8') as f:
         return json.load(f)
+
+
+def freeze_models_file() -> None:
+    """Read models.json once and use that copy for the rest of this process, so editing the
+    file during an experiment run cannot change a model's settings partway through. Long-running
+    tools (experiment_server.py, color_picker.py) do not freeze, and see edits at once."""
+    global _frozen_models_file
+    _frozen_models_file = _read_models_file()
+
+
+def load_models_file() -> dict:
+    """Whole models.json, including the "settings" section (the frozen copy if
+    freeze_models_file was called). For tools that write the file back."""
+    if _frozen_models_file is not None:
+        return copy.deepcopy(_frozen_models_file)
+    return _read_models_file()
 
 
 def load_models_config() -> dict:
@@ -286,34 +305,19 @@ def parse_temperature(temp_str: str) -> tuple:
     """
     if temp_str is None:
         return None, None
-
-    try:
-        # Check if user tried to pass multiple values (common mistake)
-        if ' ' in temp_str:
-            raise ValueError(
-                f"Temperature '{temp_str}' contains spaces. "
-                f"To specify multiple temperatures, use separate -t flags. "
-                f"Example: -t 01 -t 04 -t 08  (not -t '01 04 08')"
-            )
-
-        # Try to convert to integer
-        try:
-            temp_int = int(temp_str)
-        except ValueError:
-            raise ValueError(
-                f"Temperature '{temp_str}' must be numeric (00-20). "
-                f"Use 2-digit format: 00 for 0.0, 05 for 0.5, 10 for 1.0, etc."
-            )
-
-        if temp_int < 0 or temp_int > 20:
-            raise ValueError(f"Temperature must be 00-20, got {temp_str}")
-        temp_float = temp_int / 10.0
-        return temp_float, f"{temp_int:02d}"
-    except ValueError as e:
-        # Re-raise our custom ValueError as-is, wrap other ValueErrors
-        if "contain spaces" in str(e) or "must be" in str(e):
-            raise
-        raise ValueError(f"Invalid temperature: {e}")
+    # Every error below is raised with its own message. (Until 2026-11-13 a catch-all wrapper
+    # re-labelled the "contains spaces" message "Invalid temperature: ...", because it looked
+    # for the text "contain spaces".)
+    if ' ' in temp_str:  # a common mistake: several values in one -t
+        raise ValueError(f"Temperature '{temp_str}' contains spaces. To specify multiple temperatures, use "
+                         f"separate -t flags. Example: -t 01 -t 04 -t 08  (not -t '01 04 08')")
+    if not temp_str.lstrip('-').isdigit():
+        raise ValueError(f"Temperature '{temp_str}' must be numeric (00-20). "
+                         f"Use 2-digit format: 00 for 0.0, 05 for 0.5, 10 for 1.0, etc.")
+    temp_int = int(temp_str)
+    if temp_int < 0 or temp_int > 20:
+        raise ValueError(f"Temperature must be 00-20, got {temp_str}")
+    return temp_int / 10.0, f"{temp_int:02d}"
 
 
 def abbreviate_model_name(model_name):

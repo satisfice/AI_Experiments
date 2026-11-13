@@ -193,7 +193,7 @@ python experiment.py -m <model> -f <format> -p <prompt_file> -e <experiment>
 - `-p, --prompt`: Path to prompt file (can specify multiple times)
 - `-e, --experiment`: Experiment name (can specify multiple times)
 - `-i, --iterations`: Number of iterations (1-99, default 1)
-- `-t, --temperature`: Temperature value in 2-digit format like 08 for 0.8 (can specify multiple times). Sent to the model as its sampling temperature (Ollama `options.temperature`; OpenAI/Anthropic `temperature`) for providers marked `supports_temperature: true` in `models.json`; other models run once at their default and get `txx` in the filename.
+- `-t, --temperature`: Temperature value in 2-digit format like 08 for 0.8 (can specify multiple times). Sent to the model as its sampling temperature (Ollama `options.temperature`; OpenAI/Anthropic `temperature`) for providers marked `supports_temperature: true` in `models.json`; other models run once at their default and get `txx` in the filename. Values must be 00-20; one value per `-t` (`-t 01 -t 08`, not `-t '01 08'`, which is refused with that example).
 
   **Note:** before 2026-11-05 the temperature was only written into the filename and never sent to any model, so all earlier `tNN` result files were generated at each model's **default** temperature.
 - `--restart`: Force all iterations to regenerate, even if output files already exist
@@ -219,6 +219,12 @@ Before anything else, `experiment.py` checks that MongoDB is up for the call log
 - the provider answers 404 for it (not installed, misnamed or retired).
 
 Before 2026-11-13 a 404 failed every trial of that model one by one. The final summary and the progress log's last line name each skipped model and why.
+
+**Settings are fixed at the start of a run.** `experiment.py` reads `models.json` once, at startup. Editing the file during a run takes effect at the next run; before 2026-11-13 every lookup re-read it, so an edit could change a model's settings partway through. `experiment_server.py` and `color_picker.py` still read it fresh each time.
+
+**Order of checks.** Models given with `-m` are checked against models.json first, before the call-log check and the access check. Before 2026-11-13 an unknown model was first sent an access-check request and only then rejected. Models typed in interactively are checked as they are entered.
+
+**Errors are reported once.** A failed call is shown once, by `experiment.py`, with the trial it belongs to. Before 2026-11-13 the provider layer printed it too.
 
 **Timeouts.** A timed-out attempt is retried up to 3 times. Before each retry a local model is unloaded and reloaded. Before 2026-11-13 this unload was also sent to Ollama, harmlessly, for cloud models.
 
@@ -786,7 +792,7 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 
 `tests/test_call_log.py` checks the call log without network or MongoDB: credentials are redacted in what `logged_requests.py` stores (and the request sent keeps them), a failed insert hands back the response, replies from each provider are parsed (text, completion, usage, served model), 429/5xx are retried and 400 is not, a trial's metadata is worked out from its records (a timeout then a reply), and `token_report.py` totals and filters. Its local-model tests check that the provider comes from models.json (gpt-oss:20b goes to Ollama), that a streamed reply is assembled and cut off at the time limit (saved as incomplete, with output tokens estimated), that reasoning tokens are estimated from the thinking text, that `num_ctx` and `think` are sent, and the settings check against Ollama's model description. `tests/test_experiment.py` also checks that each call carries its trial's call-log metadata, that `experiment.py` calls no model when MongoDB is unavailable, and that a call-log failure mid-run stops the run and saves the unrecorded reply.
 
-`tests/test_run_conditions.py` checks run conditions (a local model's digest, Modelfile defaults, GPU share and load time; the temperature line for sent, not accepted and model-default cases), the temperature fields summarize.py adds to trials, the set report's temperature note, and reading Modelfile parameters. `tests/test_experiment.py` also checks that a model answering 404 is skipped after one call while the other model runs.
+`tests/test_run_conditions.py` checks temperature parsing messages, that a frozen models.json ignores later edits, run conditions (a local model's digest, Modelfile defaults, GPU share and load time; the temperature line for sent, not accepted and model-default cases), the temperature fields summarize.py adds to trials, the set report's temperature note, and reading Modelfile parameters. `tests/test_experiment.py` also checks that a model answering 404 is skipped after one call while the other model runs.
 
 `tests/test_html_tables.py` checks that HTML tables give one item per cell (header cells included, bold inside cells, lists still taking priority) and that `_unique_items.txt` escapes line breaks inside items.
 

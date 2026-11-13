@@ -14,7 +14,6 @@ from dotenv import load_dotenv
 from call_log import Post, logged_post, logged_stream_post, now_iso
 from config import (get_local_time_limit, get_max_output_tokens, get_model_effort, get_model_num_ctx,
                     get_model_provider, get_model_think, get_model_timeout)
-from utils import print_error
 
 # Load environment variables from .env file if it exists
 load_dotenv()
@@ -573,10 +572,9 @@ def invoke_ollama(model_name: str, prompt: str, options: CallOptions) -> ModelRe
     """
     try:
         return _send(OLLAMA, model_name, prompt, options)
-    except ConnectionError:
-        logger.error(f"Cannot connect to Ollama at {OLLAMA_BASE_URL}")
-        print_error("providers", f"Cannot connect to Ollama at {OLLAMA_BASE_URL}\nIs Ollama running? Try: ollama serve")
-        raise
+    except ConnectionError as error:
+        raise ConnectionError(f"Cannot connect to Ollama at {OLLAMA_BASE_URL}; is it running? "
+                              f"Try: ollama serve ({error})") from error
 
 
 def invoke_openai(model_name: str, prompt: str, options: CallOptions) -> ModelResponse:
@@ -610,15 +608,12 @@ PROVIDER_FUNCTIONS = {"ollama": invoke_ollama, "openai": invoke_openai, "anthrop
 # ---------------------------------------------------------------------------
 
 def _report_generation_failure(model_name: str, error: Exception) -> None:
-    """Log/print a failed generation. Timeouts are left to the caller's retry logic."""
+    """Log a failed generation. Nothing is printed: the caller (experiment.py) reports the
+    error on the console with the trial it belongs to; until 2026-11-13 both printed it.
+    Timeouts are left to the caller's retry logic."""
     if isinstance(error, TimeoutError):
         return
-    if isinstance(error, ConnectionError):
-        logger.error(f"Connection error with {model_name}: {error}")
-        print_error("providers", "Cannot connect to model service")
-        return
     logger.error(f"Error invoking {model_name}: {type(error).__name__}: {error}")
-    print_error("providers", f"{type(error).__name__}: {error}")
 
 
 def generate(model_name: str, prompt: str, provider=None, options: Optional[CallOptions] = None) -> ModelResponse:
@@ -662,8 +657,7 @@ def generate(model_name: str, prompt: str, provider=None, options: Optional[Call
         logger.info(f"Model response received ({len(response.text)} characters, usage {response.usage.to_dict()})")
         return response
     except KeyboardInterrupt:
-        logger.warning("Generation interrupted by user")
-        print_error("providers", "Generation cancelled by user")
+        logger.warning("Generation interrupted by user")  # experiment.py reports it on the console
         raise
     except Exception as e:
         _report_generation_failure(model_name, e)

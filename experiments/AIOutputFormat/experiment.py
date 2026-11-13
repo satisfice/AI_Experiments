@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import click
 
 from call_log import TEST_ROUTINE, CallLogUnavailable, ensure_call_log
-from config import (VALID_FORMATS, get_available_models, get_format_instruction, get_model_provider,
+from config import (VALID_FORMATS, freeze_models_file, get_available_models, get_format_instruction, get_model_provider,
                     get_model_timeout, model_supports_temperature, parse_temperature,
                     resolve_model_name)
 from model_checks import check_models_available
@@ -863,7 +863,9 @@ def main(**options):
     Logs experiment details and any encoding translations required.
     """
     use_utf8_output()
+    freeze_models_file()  # edits to models.json during the run do not change its settings
     settings = RunSettings(**options)
+    validate_models_or_exit(settings.models)  # -m models, before any check calls them
     try:
         ensure_call_log(echo=click.echo)  # no model is called unless its calls can be recorded
     except CallLogUnavailable as e:
@@ -871,11 +873,10 @@ def main(**options):
     previous_config = load_run_config()
     if previous_config and nothing_specified(settings):
         show_previous_config(previous_config)
-    fill_missing_settings(settings, previous_config)
+    fill_missing_settings(settings, previous_config)  # models typed in are validated as entered
 
     configure_logging(settings.debug)
     log_batch_start(settings)
-    validate_models_or_exit(settings.models)
     resume_mode = decide_resume_mode(settings)
 
     try:

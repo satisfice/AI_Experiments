@@ -650,3 +650,11 @@ CLAUDE: Third group (#8, #9, #10; #7 paused) done.
 - #10: prompt files and models.json/formats.json are read as UTF-8.
 - #7 recorded as Claude's own TODO (memory), paused until prompt variations move into one file.
 - Snapshot diffs checked: only filenames and manifest item ids changed.
+
+CLAUDE: Fourth group (#11) done.
+- -m models validated before the call-log and access checks.
+- Provider errors and Ctrl-C now reported once (by experiment.py; providers.py only logs).
+- experiment.py freezes models.json at startup, so edits mid-run take effect next run (experiment_server.py and color_picker.py still read it fresh).
+- parse_temperature rewritten without the catch-all that re-labelled the "contains spaces" message.
+- Ollama cached prompt tokens were already captured in the first group.
+- Tests: 104 pass.
