@@ -24,7 +24,8 @@ from config import (VALID_FORMATS, get_available_models, get_format_instruction,
                     get_model_timeout, model_supports_temperature, parse_temperature,
                     resolve_model_name)
 from model_checks import check_models_available
-from providers import CallOptions, ModelResponse, generate, get_provider, reinitialize_ollama_model
+from run_conditions import ModelInRun, condition_lines, record_model_conditions
+from providers import CallOptions, ModelNotFound, ModelResponse, generate, get_provider, reinitialize_ollama_model
 from utils import format_error
 from experiment_files import (OutputKey, RunSettings, find_completed_iterations, generate_filename,
                               get_first_iteration_timestamp, hardness_code_for, hardness_for_code, iter_series,
@@ -79,7 +80,7 @@ class FormatResult:
     """Outcome of process_format for one FormatJob."""
     processed_files: List[Tuple[str, bool]]  # (filename, has_non_ascii) per saved file
     timestamp: str                           # timestamp shared by this job's output files
-    timed_out: bool = False                  # True if a generation exhausted all timeout retries
+    skip_reason: Optional[str] = None        # set when the model is to be skipped for the rest of the run
 
 
 @dataclass
@@ -92,11 +93,17 @@ class Generation:
     failed: bool = False       # a non-timeout error occurred (not retried)
     timed_out: bool = False    # at least one attempt timed out
     saved_file: Optional[Tuple[str, bool]] = None  # (filename, has_non_ascii) once written
+    model_missing: Optional[str] = None  # the provider's 404 message: the model does not exist
 
     @property
-    def retries_exhausted(self) -> bool:
-        """Timed out and never produced output: the model should be skipped."""
-        return self.timed_out and self.output is None
+    def skip_reason(self) -> Optional[str]:
+        """Why the model should be skipped for the rest of the run, or None: the provider says
+        it does not exist (404), or it timed out on every attempt without producing output."""
+        if self.model_missing:
+            return f"model not found ({self.model_missing})"
+        if self.timed_out and self.output is None:
+            return f"timed out on all {MAX_GENERATION_RETRIES + 1} attempts"
+        return None
 
 
 def resolve_resume_state(job: FormatJob, run: RunContext) -> Tuple[Dict[int, tuple], str]:
@@ -224,6 +231,10 @@ def run_attempts(call: TrialCall, result: Generation) -> None:
         except TimeoutError:
             result.timed_out = True
             _handle_timeout(job, iteration, attempt)
+        except ModelNotFound as e:
+            result.model_missing = str(e)
+            report(f"MODEL NOT FOUND: {e}", logging.ERROR, err=True)
+            return
         except Exception as e:
             result.failed = True
             report(f"Error processing {progress_label(job)}, iteration {iteration}: {type(e).__name__}: {e}",
@@ -268,7 +279,7 @@ def run_iteration(prepared: PreparedJob, iteration: int) -> Generation:
     job = prepared.job
     filename = generate_filename(prepared.timestamp, job.key, job.temp_tag, iteration)
     generation = generate_with_retries(TrialCall(job, prepared.prompt, trial_log_meta(prepared, filename, iteration)))
-    if generation.retries_exhausted or generation.failed:
+    if generation.skip_reason or generation.failed:
         return generation  # nothing to save
     logger.debug(f"Generated output, length: {len(generation.output)} characters")
     generation.saved_file = save_output(filename, generation)
@@ -283,8 +294,8 @@ def record_progress(progress: Optional[ProgressLog], job: FormatJob, iteration: 
     if generation.saved_file:
         reason = None if generation.response_complete else (generation.incomplete_reason or "unknown")
         progress.item_saved(item, generation.saved_file[0], reason)
-    elif generation.retries_exhausted:
-        progress.item_failed(item, f"timed out on all {MAX_GENERATION_RETRIES + 1} attempts; model skipped")
+    elif generation.skip_reason:
+        progress.item_failed(item, f"{generation.skip_reason}; model skipped")
     elif generation.failed:
         progress.item_failed(item, "generation error (details in experiment_run.log)")
     else:
@@ -296,7 +307,7 @@ def process_format(job: FormatJob, run: RunContext) -> FormatResult:
     Process a single format: append the format instruction and generate run.iterations
     output files, skipping iterations already completed when resuming.
 
-    Stops early, with timed_out=True, if a generation exhausts its timeout retries.
+    Stops early, with skip_reason set, if the model is to be skipped (see Generation.skip_reason).
     If job.provider is set, it is used for all generations.
     """
     format_type, iterations = job.key.format_type, run.iterations
@@ -313,8 +324,8 @@ def process_format(job: FormatJob, run: RunContext) -> FormatResult:
         report(f"Processing {progress_label(job)}, iteration {iteration}/{iterations}, format {format_type}...")
         generation = run_iteration(prepared, iteration)
         record_progress(run.progress, job, iteration, generation)
-        if generation.retries_exhausted:
-            result.timed_out = True
+        if generation.skip_reason:
+            result.skip_reason = generation.skip_reason
             return result
         if generation.saved_file:
             result.processed_files.append(generation.saved_file)
@@ -474,7 +485,7 @@ class Batch:
     settings: RunSettings
     run: RunContext
     prompt_texts: Dict[str, str]                    # prompt file -> text
-    timed_out_models: set = field(default_factory=set)
+    skipped_models: Dict[str, str] = field(default_factory=dict)  # model -> why it was skipped
 
 
 @dataclass
@@ -486,6 +497,7 @@ class ModelRun:
     provider: Any
     supports_temp: bool
     temperatures: List[Optional[str]]
+    conditions: dict = field(default_factory=dict)  # run conditions (run_conditions.py), for the experiment log
 
 
 @dataclass
@@ -495,7 +507,7 @@ class ComboResult:
     prompt_file: str
     processed_files: List[Tuple[str, bool]] = field(default_factory=list)
     first_timestamp: Optional[str] = None
-    timed_out: bool = False
+    skip_reason: Optional[str] = None  # set when the model is to be skipped for the rest of the run
 
 
 def parse_temperature_or_exit(temperature: Optional[str]) -> Tuple[Optional[float], Optional[str]]:
@@ -513,15 +525,23 @@ def parse_temperature_or_exit(temperature: Optional[str]) -> Tuple[Optional[floa
 
 
 def prepare_model(index: int, shortcut: str, actual_model: str, batch: Batch) -> ModelRun:
-    """Create the model's provider once and pick its temperatures."""
-    s = batch.settings
+    """Create the model's provider once, pick its temperatures, and record its run conditions
+    (a local model is loaded here; see run_conditions.py)."""
+    mr = model_run(index, shortcut, actual_model, batch.settings)
+    mr.conditions = record_model_conditions(
+        batch.run.run_id, ModelInRun(shortcut, actual_model, mr.temperatures, mr.supports_temp))
+    return mr
+
+
+def model_run(index: int, shortcut: str, actual_model: str, s: RunSettings) -> ModelRun:
+    """The model's provider and the temperatures it runs at: those given if it takes a
+    temperature, else once at its default ('default', filenames txx)."""
     logger.info(f"Creating provider for {actual_model}...")
     provider = get_provider(actual_model)
     logger.info(f"Provider created for {actual_model}")
 
-    supports_temp = model_supports_temperature(actual_model)
     temps_list = list(s.temperatures) if s.temperatures else [None]
-    if supports_temp:
+    if model_supports_temperature(actual_model):
         return ModelRun(index, shortcut, actual_model, provider, True, temps_list)
 
     # Models that don't support temperature only run once (use default temperature)
@@ -532,9 +552,12 @@ def prepare_model(index: int, shortcut: str, actual_model: str, batch: Batch) ->
     return ModelRun(index, shortcut, actual_model, provider, False, ['default'])
 
 
-def report_model_timeout(model: str) -> None:
-    report(f"TIMEOUT: {model} exceeded {get_model_timeout(model)}s (all retries exhausted)"
-           f" - skipping remaining formats and experiments for this model", logging.ERROR, err=True)
+def report_model_skipped(model: str, reason: str) -> None:
+    """Report that a model is skipped for the rest of the run, and why."""
+    if reason.startswith("timed out"):
+        reason = f"exceeded {get_model_timeout(model)}s (all retries exhausted)"
+    report(f"SKIPPING MODEL: {model} {reason} - skipping remaining formats and experiments for this model",
+           logging.ERROR, err=True)
 
 
 @dataclass
@@ -576,9 +599,9 @@ def run_prompt_file(slot: Slot, prompt_file_idx: int, prompt_file: str, batch: B
     combo = ComboResult(slot.temperature, prompt_file)
     for job in format_jobs(slot, prompt_file_idx, prompt_file, batch):
         result = process_format(job, batch.run)
-        if result.timed_out:
-            report_model_timeout(mr.actual_model)
-            combo.timed_out = True
+        if result.skip_reason:
+            report_model_skipped(mr.actual_model, result.skip_reason)
+            combo.skip_reason = result.skip_reason
             return combo
         combo.processed_files.extend(result.processed_files)
         if combo.first_timestamp is None:
@@ -588,7 +611,7 @@ def run_prompt_file(slot: Slot, prompt_file_idx: int, prompt_file: str, batch: B
 
 def run_temperature(mr: ModelRun, exp_ref: Tuple[int, str], temp_idx: int, batch: Batch) -> List[ComboResult]:
     """Run every prompt file at one temperature. Returns one ComboResult per prompt file
-    run; on a model timeout the list stops at the timed-out one."""
+    run; when the model is to be skipped the list stops at that one."""
     temperature = mr.temperatures[temp_idx - 1]
     temp_float, temp_component = parse_temperature_or_exit(temperature)
     logger.info(f"Model supports temperature: {mr.supports_temp}")
@@ -596,7 +619,7 @@ def run_temperature(mr: ModelRun, exp_ref: Tuple[int, str], temp_idx: int, batch
     combos = []
     for prompt_file_idx, prompt_file in enumerate(batch.settings.prompts, 1):
         combos.append(run_prompt_file(slot, prompt_file_idx, prompt_file, batch))
-        if combos[-1].timed_out:
+        if combos[-1].skip_reason:
             break
     return combos
 
@@ -622,6 +645,7 @@ class ExperimentSummary:
     exp: str
     model: str
     combos: List[ComboResult]
+    conditions: dict = field(default_factory=dict)  # the model's run conditions (run_conditions.py)
 
     @property
     def timestamp(self) -> str:
@@ -650,7 +674,8 @@ def experiment_log_lines(summary: ExperimentSummary, settings: RunSettings) -> L
     ]
     lines += [f"  temperature {temperature_label(c.temperature)}, prompt {c.prompt_file}: {len(c.processed_files)}"
               for c in summary.combos]
-    lines += [""] + non_ascii_section(files)
+    conditions = condition_lines(summary.conditions)
+    lines += ([""] + conditions if conditions else []) + [""] + non_ascii_section(files)
     lines += ["", f"Total Files Generated: {len(files)}",
               f"Files with Non-ASCII Characters: {sum(1 for _, has_non_ascii in files if has_non_ascii)}"]
     return lines
@@ -674,38 +699,41 @@ def write_experiment_log(summary: ExperimentSummary, settings: RunSettings) -> N
     logger.info(f"Completed: {summary.exp} ({summary.model}). Generated {len(summary.files)} files.")
 
 
-def run_experiment(mr: ModelRun, exp_ref: Tuple[int, str], batch: Batch) -> bool:
-    """Run all temperatures for one experiment, then write its log. Returns True on model timeout."""
+def run_experiment(mr: ModelRun, exp_ref: Tuple[int, str], batch: Batch) -> Optional[str]:
+    """Run all temperatures for one experiment, then write its log. Returns the reason if the
+    model is to be skipped for the rest of the run, else None."""
     combos = []
     for temp_idx in range(1, len(mr.temperatures) + 1):
         combos += run_temperature(mr, exp_ref, temp_idx, batch)
-        if combos[-1].timed_out:
-            return True
+        if combos[-1].skip_reason:
+            return combos[-1].skip_reason
     if any(c.first_timestamp for c in combos):
-        write_experiment_log(ExperimentSummary(exp_ref[1], mr.actual_model, combos), batch.settings)
-    return False
+        write_experiment_log(ExperimentSummary(exp_ref[1], mr.actual_model, combos, mr.conditions), batch.settings)
+    return None
 
 def run_model(index: int, shortcut: str, batch: Batch) -> None:
-    """Run every experiment for one model; record the model if it times out."""
+    """Run every experiment for one model; record the model if it is to be skipped."""
     actual_model = resolve_model_name(shortcut)
     logger.info(f"Resolved model shortcut '{shortcut}' to '{actual_model}' ({index}/{len(batch.settings.models)})")
-    if actual_model in batch.timed_out_models:
-        report(f"SKIPPING {actual_model} - previously timed out (all retries exhausted)", logging.WARNING, err=True)
+    if actual_model in batch.skipped_models:
+        report(f"SKIPPING {actual_model} - {batch.skipped_models[actual_model]} earlier in this run",
+               logging.WARNING, err=True)
         return
     mr = prepare_model(index, shortcut, actual_model, batch)
     for exp_ref in enumerate(batch.settings.experiments, 1):
-        if run_experiment(mr, exp_ref, batch):
-            batch.timed_out_models.add(mr.actual_model)
+        skip_reason = run_experiment(mr, exp_ref, batch)
+        if skip_reason:
+            batch.skipped_models[mr.actual_model] = skip_reason
             return
 
 
-def print_final_summary(timed_out_models: set) -> None:
+def print_final_summary(skipped_models: Dict[str, str]) -> None:
     click.echo("\n" + "=" * 80)
     logger.info("=" * 80)
-    if timed_out_models:
-        summary = ("\n!!! EXPERIMENT COMPLETED WITH TIMEOUTS !!!\n\n"
-                   "Models that timed out (all retries exhausted) and were skipped:\n")
-        summary += "".join(f"  - {m}\n" for m in sorted(timed_out_models))
+    if skipped_models:
+        summary = ("\n!!! EXPERIMENT COMPLETED WITH SKIPPED MODELS !!!\n\n"
+                   "Models that were skipped for the rest of the run:\n")
+        summary += "".join(f"  - {m}: {skipped_models[m]}\n" for m in sorted(skipped_models))
         summary += "\nThese models were not processed for remaining experiments."
         report(summary, logging.ERROR, err=True)
     else:
@@ -730,12 +758,12 @@ def start_manifest(settings: RunSettings, resume_mode: bool, run_id: str) -> Pro
     return progress
 
 
-def finish_manifest(progress: ProgressLog, timed_out_models: set) -> None:
+def finish_manifest(progress: ProgressLog, skipped_models: Dict[str, str]) -> None:
     """Mark the run completed and close the progress log with its outcome."""
     mark_run_completed()
-    if timed_out_models:
-        progress.finished("RUN COMPLETE WITH MISSING ITEMS",
-                          f"; models skipped after timeouts: {', '.join(sorted(timed_out_models))}")
+    if skipped_models:
+        progress.finished("RUN COMPLETE WITH MISSING ITEMS", "; models skipped: " + ", ".join(
+            f"{m} ({skipped_models[m]})" for m in sorted(skipped_models)))
     else:
         progress.finished("RUN COMPLETE")
 
@@ -757,8 +785,8 @@ def run_batch(settings: RunSettings, resume_mode: bool) -> None:
     except BaseException as e:  # KeyboardInterrupt and SystemExit included; re-raised below
         progress.finished("RUN INTERRUPTED", f": {type(e).__name__}")
         raise
-    finish_manifest(progress, batch.timed_out_models)
-    print_final_summary(batch.timed_out_models)
+    finish_manifest(progress, batch.skipped_models)
+    print_final_summary(batch.skipped_models)
 
 
 def use_utf8_output() -> None:

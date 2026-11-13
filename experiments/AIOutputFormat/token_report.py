@@ -67,8 +67,8 @@ def build_query(run_ids: Tuple[str, ...], experiments: Tuple[str, ...], models: 
     for field, values in (("testRunId", run_ids), ("experiment", experiments), ("model", models)):
         if values:
             query[f"metadata.meta.{field}"] = {"$in": list(values)}
-    if not include_checks:
-        query["metadata.meta.purpose"] = "trial"
+    # run-conditions records are not calls; access checks are calls but not trials
+    query["metadata.meta.purpose"] = {"$in": ["trial", "access-check"]} if include_checks else "trial"
     return query
 
 

@@ -632,3 +632,14 @@ CLAUDE: First group (#2, #1, #3) done.
 - Found on this machine (8 GB RTX A2000): qwen3:8b fits the GPU at num_ctx 8,192 (6.2 GB) but only 66% at 28,672, where it slowed to about 16 tok/s and hit the time limit. Local models set to num_ctx 8,192 / max_output_tokens 6,144; gpt-oss:20b never fits (45% at 4,096).
 - Live runs: localcheck with qwen3:8b, deepseek-r1:8b and gpt-oss:20b, kept in results/ and MongoDB.
 - Also fixed: console output now UTF-8 (the access report's check marks crashed piped runs).
+
+CLAUDE: Second group (#6, #5, #4) done.
+- #6: a 404 from any provider raises ModelNotFound; the model is skipped for the rest of the run (like timeouts on every attempt), with the reason in the console, final summary and progress log.
+- #5: the access check no longer asks local models to generate; they count as reachable when Ollama describes them. Each local model is preloaded with its trials' num_ctx when its turn starts.
+- #4: temperatures sent where accepted, txx otherwise (unchanged). New run_conditions.py records per model per run, in the call log (purpose "run-conditions"), console and experiment log:
+  - how temperature applied;
+  - Ollama version, digest, size, quantization, contexts, GPU share, load time;
+  - think, time limit, Modelfile sampling defaults.
+- summarize adds temperatureSource / temperatureSent / defaultTemperature and runConditions to each trial; set_report shows how temperature applied per set.
+- Tests: 101 pass. Live run localcheck2 (qwen3:8b, llama3.1:8b at 0.3) kept.
+- Finding: qwen3:8b at 0.3 thought for the whole 60 s (about 2,200 tokens) and wrote no answer; saved empty and incomplete (time-limit).

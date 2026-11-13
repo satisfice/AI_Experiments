@@ -158,6 +158,20 @@ Every model call is sent through `logged_requests.py` (a local copy of `c:/code/
 
 A request that gets no HTTP response (timeout, connection failure) is stored in the same shape with `response_code` and `content` null, `metadata.outcome` `timeout` or `connection-error`, and how long it ran as `duration`.
 
+**Run conditions.** When a model's turn in a run starts, a document with `metadata.meta.purpose` `run-conditions` records what it runs under (written by `run_conditions.py`; `content` holds the conditions). `summarize.py` attaches it to that model's trials, and its main points go into the console output and the experiment log.
+- **Every model:** provider, whether it takes a temperature and which values were sent, output cap, effort, timeout.
+- **Local models, also:**
+  - Ollama version.
+  - The model's digest, which changes when a tag such as `:latest` is pulled again.
+  - Family, size, quantization and maximum context.
+  - The Modelfile's built-in sampling defaults (temperature, top_k, top_p, ...), which apply whenever a value is not sent.
+  - The `num_ctx`, `think` and time limit sent.
+  - How long loading took.
+  - The share of the loaded model in GPU memory; the rest runs on the CPU, much more slowly.
+- **Preloading:** the model is loaded at this point with the trials' `num_ctx`, so the first trial does not pay for the load.
+
+Find them with `{"metadata.meta.purpose": "run-conditions", "metadata.meta.testRunId": "<run id>"}`.
+
 **MongoDB is required.** `experiment.py` checks for MongoDB before anything else. If it is not answering, the script tries `sc start MongoDB` and waits up to 20 seconds. If MongoDB is still not answering, it exits without calling any model. Starting a Windows service may need an administrator shell (`net start MongoDB`). If a record cannot be written during a run, the run stops: the progress log ends `RUN INTERRUPTED ...: CallLogUnavailable`, `.experiment_last_run.json` stays `"completed": false`, and a reply that arrived but could not be recorded is saved to `runs/unlogged-<output file stem>-<time>.json`. Run again with the same parameters to resume.
 
 To look at the records directly: `mongosh`, then `use HTTP_logging` and `db.AIOutputFormat.find({"metadata.meta.testRunId": "20261112160059"})`.
@@ -190,6 +204,21 @@ python experiment.py -m <model> -f <format> -p <prompt_file> -e <experiment>
 - `--start-ollama / --no-start-ollama`: If any selected model runs on Ollama and the Ollama server isn't answering at `http://localhost:11434`, start `ollama serve` in the background before the model access check (default: start). See `ollama_service.py`.
 
 Before anything else, `experiment.py` checks that MongoDB is up for the call log (see "Call log" under Configuration); it does not run without it. Every model call it makes, including the short access check of each model before the run, is recorded there. The access check reported ERROR for every model from 2026-11-09 until 2026-11-12 because of a bug, so a run with `--yes` went ahead regardless.
+
+**Before the run.**
+- **Local models:** checked against Ollama (installed, settings; see "Local models" under Configuration). They are not asked to generate in the access check: loading a large model, or a thinking model musing about "test", took longer than the 10-second limit, so working models were reported unavailable.
+- **Cloud models:** still get a short "test" call, recorded as an access check.
+
+**At the start of each model's turn,** its run conditions are recorded and shown, and a local model is loaded (see "Run conditions" under Configuration). The temperature line says which case applies:
+- **sent:** the values given with `-t`, for models that accept a temperature.
+- **not accepted:** for models that take none (Claude); filenames use `txx`.
+- **model default:** no `-t` was given, so the model's own default applies; filenames use `txx`. For a local model, the line shows the default's value from its Modelfile, which differs between models (qwen3 0.6, gpt-oss 1.0).
+
+**Skipping a model.** A model is skipped for the rest of the run, and its remaining trials listed as failed in the progress log, in two cases:
+- it timed out on all 4 attempts of a trial;
+- the provider answers 404 for it (not installed, misnamed or retired).
+
+Before 2026-11-13 a 404 failed every trial of that model one by one. The final summary and the progress log's last line name each skipped model and why.
 
 Any parameter left off the command line is prompted for interactively, offering the previous run's value (saved in `.experiment_last_run.json`) as a default. The previous-configuration display also shows that run's status, e.g. `UNFINISHED: did not finish (223 of 240 outputs present, 17 missing)`.
 
@@ -591,7 +620,7 @@ Report contents:
 - **Header**: source summary files, trial and set counts, and a warning naming any sets whose `tNN` trials were written before 2026-11-05. Those trials ran at the model's default temperature.
 - **Model comparison, aggregated**: one row per model, each measure followed by the model's rank (1 = best; ties share a rank). Measures: clean trials (complete, at least one item, no repair cleanup, no file-level quality issue); trials needing repair; trials needing cosmetic cleanup; incomplete; repetition loop; parse failed (0 items); quality-issue instances per trial; mean item-count coefficient of variation within a set; sets with inconsistent format treatment; share of items in the reference list. The models may not share the same sets, so read this with the subdivided tables.
 - **Model comparison, subdivided**: the same table for each format / hardness / prompt group, temperatures pooled, listing only the models with trials in that group.
-- **One section per trial set**: items per trial (min, max, mean, StDev); format styles and file-level flags; cleanup tables by group with "trials affected / N" and items changed; quality issues with instance counts and up to 3 examples. Items changed reads *whole output* for rules that act on the response as a whole (tag, fence and CSV-row extraction, JSON repair), which have no per-item count.
+- **One section per trial set**: items per trial (min, max, mean, StDev); format styles and file-level flags; how temperature applied, with trial counts (`sent 0.3`, `model default 0.6 (Modelfile)`, `model default (value not reported)`; for trials from 2026-11-13 on, which carry the call-log fields); cleanup tables by group with "trials affected / N" and items changed; quality issues with instance counts and up to 3 examples. Items changed reads *whole output* for rules that act on the response as a whole (tag, fence and CSV-row extraction, JSON repair), which have no per-item count.
 
 Cleanup groups (the rule-group constants at the top of `set_report.py`; edit them when `cleanup_rules.json` gains a rule):
 
@@ -667,6 +696,8 @@ Since 2026-11-12 an output file is only the response text. Everything else about
 |---|---|
 | `responseComplete`, `incompleteReason` | Whether the model finished, and why not (`length`, `max_tokens`, `refusal`, ...) |
 | `servedModel` | The model the provider says answered (the reply's `model` field), which can differ from `model`, the name asked for (new 2026-11-12) |
+| `temperatureSource`, `temperatureSent`, `defaultTemperature` | How temperature applied (since 2026-11-13). `temperatureSource` is `sent`, with the value in `temperatureSent`; or `model default`, with the default's value in `defaultTemperature` where known (local models, from the Modelfile) |
+| `runConditions` | The model's run conditions for the run (since 2026-11-13; see "Run conditions" under Configuration): `ollamaVersion`, `digest`, `family`, `parameterSize`, `quantization`, `maxContext`, `loadedContext`, `gpuShare`, `loadSeconds`, `modelfileParameters`, `supportsTemperature` (cloud models have only the last) |
 | `maxOutputTokens` | The output-token cap sent |
 | `effort` | The thinking effort sent (Claude models with `effort` in models.json only) |
 | `think`, `numCtx`, `timeLimitSeconds` | For local models: the thinking setting, context window and time limit sent (see "Local models" under Configuration) |
@@ -696,7 +727,7 @@ Notes:
 
 ### Experiment logs
 
-For each model and experiment, `experiment.py` also writes `results/<timestamp>-<experiment>.log`. It lists the prompts, formats, temperatures, and iterations, the number of files generated per (temperature, prompt) combination, the files containing non-ASCII characters, and totals. A resumed run reuses the original timestamp, so it **appends** a "later run" section to the same log instead of overwriting it. Logs are ignored by `summarize.py`.
+For each model and experiment, `experiment.py` also writes `results/<timestamp>-<experiment>.log`. It lists the prompts, formats, temperatures, and iterations, the number of files generated per (temperature, prompt) combination, the model's run conditions (since 2026-11-13: how temperature applied, and for a local model the Ollama version, digest, quantization, context, GPU share, load time, thinking, time limit and Modelfile sampling defaults), the files containing non-ASCII characters, and totals. A resumed run reuses the original timestamp, so it **appends** a "later run" section to the same log instead of overwriting it. Logs are ignored by `summarize.py`.
 
 Logs written before 2026-11-05 describe only the **last** temperature/prompt combination of each experiment (and a resumed run could overwrite them), so their file counts undercount what was generated.
 
@@ -745,6 +776,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 
 `tests/test_call_log.py` checks the call log without network or MongoDB: credentials are redacted in what `logged_requests.py` stores (and the request sent keeps them), a failed insert hands back the response, replies from each provider are parsed (text, completion, usage, served model), 429/5xx are retried and 400 is not, a trial's metadata is worked out from its records (a timeout then a reply), and `token_report.py` totals and filters. Its local-model tests check that the provider comes from models.json (gpt-oss:20b goes to Ollama), that a streamed reply is assembled and cut off at the time limit (saved as incomplete, with output tokens estimated), that reasoning tokens are estimated from the thinking text, that `num_ctx` and `think` are sent, and the settings check against Ollama's model description. `tests/test_experiment.py` also checks that each call carries its trial's call-log metadata, that `experiment.py` calls no model when MongoDB is unavailable, and that a call-log failure mid-run stops the run and saves the unrecorded reply.
 
+`tests/test_run_conditions.py` checks run conditions (a local model's digest, Modelfile defaults, GPU share and load time; the temperature line for sent, not accepted and model-default cases), the temperature fields summarize.py adds to trials, the set report's temperature note, and reading Modelfile parameters. `tests/test_experiment.py` also checks that a model answering 404 is skipped after one call while the other model runs.
+
 `tests/test_html_tables.py` checks that HTML tables give one item per cell (header cells included, bold inside cells, lists still taking priority) and that `_unique_items.txt` escapes line breaks inside items.
 
 ## Architecture
@@ -765,7 +798,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 - `set_report.py`: Markdown report per trial set (cleanup by group, quality issues) with a model comparison; runs `summarize.py` first
 - `generate_report.py`: Generates interactive HTML reports using Plotly with dual-column comparison mode
 - `color_picker.py`: Interactive terminal tool for assigning and randomizing model colors in `models.json`
-- `ollama_service.py`: Detects whether the local Ollama server is up and starts `ollama serve` (detached) if not
+- `ollama_service.py`: Detects whether the local Ollama server is up and starts `ollama serve` (detached) if not; Ollama control requests (version, model description, digest, loaded models and GPU share, preloading a model, Modelfile parameters)
+- `run_conditions.py`: Records each model's run conditions at the start of its turn (call log, console, experiment log) and preloads local models
 - `providers.py`: Providers for Ollama, OpenAI and Anthropic, all called over HTTP through the call log (with retries for transient HTTP errors); each call returns a `ModelResponse` with token usage normalized across providers, the raw provider figures and the model that answered. Ollama replies are streamed and cut off at the time limit; `num_ctx` and `think` come from models.json. The reply parsers are also used to read the call log back
 - `model_checks.py`: Checks before a run: starts Ollama if needed, checks local models' settings against Ollama, and the access check of each model
 - `call_log.py`: The call log: sends each model request through `logged_requests`, records requests that got no response, checks that MongoDB is up (starting its service if needed) and raises `CallLogUnavailable` when it is not

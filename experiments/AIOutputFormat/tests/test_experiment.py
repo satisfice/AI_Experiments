@@ -47,6 +47,7 @@ PATCH_OLLAMA_START = "model_checks.ensure_ollama_running"
 PATCH_REINIT = "experiment.reinitialize_ollama_model"
 PATCH_CALL_LOG = "experiment.ensure_call_log"   # MongoDB check; the fake generate records nothing
 PATCH_LOCAL_CHECK = "model_checks.check_local_models"  # asks Ollama about each local model
+PATCH_CONDITIONS = "experiment.record_model_conditions"  # loads local models, writes to MongoDB
 
 OLLAMA_MODEL = "llama318b"   # ollama provider, supports temperature
 CLOUD_MODEL = "haiku"        # anthropic provider, no temperature support
@@ -72,8 +73,9 @@ def fake_output(model_name: str, prompt: str, temperature=None) -> str:
 class FakeModels:
     """Stand-in for providers.generate with scriptable failures."""
 
-    def __init__(self, timeout_models=(), error_on_calls=(), interrupt_on_call=None):
+    def __init__(self, timeout_models=(), error_on_calls=(), interrupt_on_call=None, missing_models=()):
         self.timeout_models = set(timeout_models)
+        self.missing_models = set(missing_models)  # models that answer 404 (not installed / misnamed)
         self.error_on_calls = set(error_on_calls)  # 1-based call numbers that raise ValueError
         self.interrupt_on_call = interrupt_on_call  # 1-based call number that raises KeyboardInterrupt (Ctrl-C)
         self.calls = 0
@@ -83,15 +85,34 @@ class FakeModels:
         temperature = options.temperature if options else None
         self.log_metas.append(dict(options.log_meta) if options else {})
         self.calls += 1
-        if self.calls == self.interrupt_on_call:
-            raise KeyboardInterrupt
-        if any(model_name.startswith(experiment.resolve_model_name(m)) for m in self.timeout_models):
-            raise TimeoutError("fake timeout")
-        if self.calls in self.error_on_calls:
-            raise ValueError(f"fake error on call {self.calls}")
+        self.raise_scripted_failure(model_name)
         text = fake_output(model_name, prompt, temperature)
         return ModelResponse(text, usage=Usage(input_tokens=len(prompt), output_tokens=len(text)),
                              provider_usage={"fake_prompt_chars": len(prompt)})
+
+    def raise_scripted_failure(self, model_name):
+        """Raise this call's scripted failure, if any: Ctrl-C, timeout, 404, or another error
+        (checked in that order)."""
+        failure = self.call_failure() or self.model_failure(model_name)
+        if failure:
+            raise failure
+
+    def call_failure(self):
+        """The Ctrl-C scripted for this call number, if any."""
+        if self.calls == self.interrupt_on_call:
+            return KeyboardInterrupt()
+        return None
+
+    def model_failure(self, model_name):
+        """The failure scripted for this model (timeout, then 404), else this call's ValueError."""
+        resolved = {experiment.resolve_model_name(m) for m in self.timeout_models}
+        if any(model_name.startswith(name) for name in resolved):
+            return TimeoutError("fake timeout")
+        if model_name in {experiment.resolve_model_name(m) for m in self.missing_models}:
+            return experiment.ModelNotFound(f"Ollama returned HTTP 404 for {model_name}: model not found")
+        if self.calls in self.error_on_calls:
+            return ValueError(f"fake error on call {self.calls}")
+        return None
 
 
 class ExperimentCharacterizationTest(unittest.TestCase):
@@ -133,7 +154,8 @@ class ExperimentCharacterizationTest(unittest.TestCase):
                 mock.patch(PATCH_OLLAMA_START, return_value=True), \
                 mock.patch(PATCH_REINIT, return_value=True), \
                 mock.patch(PATCH_CALL_LOG, return_value=None), \
-                mock.patch(PATCH_LOCAL_CHECK, return_value=None):
+                mock.patch(PATCH_LOCAL_CHECK, return_value=None), \
+                mock.patch(PATCH_CONDITIONS, return_value={}):
             result = CliRunner().invoke(experiment.main, args, input=user_input, catch_exceptions=False)
         return f"exit={result.exit_code}\n{result.output}"
 
@@ -369,6 +391,18 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         record = json.loads(saved[0].read_text(encoding="utf-8"))
         self.assertEqual('{"response": "cat"}', record["content"])
         self.assertTrue(saved[0].name.startswith(f"unlogged-{record['meta']['outputFile']}-"))
+
+    def test_missing_model_is_skipped(self):
+        """A 404 (model not installed or misnamed) skips the model for the rest of the run after
+        one call, instead of failing every trial; the other model still runs."""
+        fake = FakeModels(missing_models=[OLLAMA_MODEL])
+        out = self.run_cli(self.args(iterations=2), fake=fake)
+        ollama_calls = [m for m in fake.log_metas if "llama" in m["outputFile"]]
+        self.assertEqual(1, len(ollama_calls))
+        self.assertIn("SKIPPING MODEL: llama3.1:8b model not found", out)
+        self.assertEqual(8, len(self.output_names("claudehaiku")))  # 2 formats x 2 prompts x 2 iterations
+        log = next((self.tmp / "runs").glob("*.progress.log")).read_text(encoding="utf-8")
+        self.assertIn("models skipped: llama3.1:8b (model not found", log)
 
     def test_timeout_skips_model(self):
         out = self.run_cli(self.args(iterations=1), fake=FakeModels(timeout_models=[OLLAMA_MODEL]))

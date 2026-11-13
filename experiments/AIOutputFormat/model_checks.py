@@ -18,8 +18,8 @@ import click
 from call_log import TEST_ROUTINE
 from config import get_model_provider, resolve_model_name
 from experiment_prompts import present_model_access_report
-from ollama_service import ensure_ollama_running
-from providers import CallOptions, generate, get_provider, ollama_setting_problems, ollama_show
+from ollama_service import ensure_ollama_running, ollama_show
+from providers import CallOptions, generate, get_provider, ollama_setting_problems
 from utils import format_error
 
 logger = logging.getLogger("experiment")  # same logger name as experiment.py
@@ -35,47 +35,45 @@ def report_error(message: str) -> None:
 
 def check_model_access_times(models_to_check: List[str]) -> Dict[str, Optional[float]]:
     """
-    Test access time for each model.
+    Check that each model can be reached: model shortcut or name -> seconds the check took,
+    or None if it failed.
 
-    Args:
-        models_to_check: List of model shortcuts or names to test
-
-    Returns:
-        Dict mapping model names to access time in seconds (or None if failed)
+    Cloud models get a short generation ("test"), recorded in the call log as an access check.
+    Local models are not asked to generate: loading a large model, or a thinking model musing
+    about "test", easily takes longer than the timeout, so working models were reported
+    unavailable. A local model counts as reachable when Ollama can describe it (check_local_models
+    has already checked its settings); it is loaded when its trials start (see run_conditions.py).
     """
     access_times = {}
-
     for model in models_to_check:
-        # Resolve shortcut to full name
-        actual_model = resolve_model_name(model)
-
-        try:
-            click.echo(f"  Testing {model:<20}...", nl=False)
-            sys.stderr.flush()
-
-            # Time the provider creation
-            start = time.time()
-            provider = get_provider(actual_model)
-
-            # Quick test invoke to ensure it's responsive; recorded in the call log as an
-            # access check, not a trial
-            generate(actual_model, "test", provider=provider,
-                     options=CallOptions(timeout=ACCESS_CHECK_TIMEOUT,
-                                         log_meta={"testRoutine": TEST_ROUTINE, "purpose": "access-check"}))
-            elapsed = time.time() - start
-
-            access_times[model] = elapsed
-            click.echo(f" OK ({elapsed:.2f}s)")
-
-        except TimeoutError:
-            access_times[model] = None
-            click.echo(f" TIMEOUT (>{ACCESS_CHECK_TIMEOUT}s)")
-        except Exception as e:
-            access_times[model] = None
-            click.echo(f" ERROR: {type(e).__name__}")
-            logger.debug(f"Error testing {model}: {e}")
-
+        click.echo(f"  Testing {model:<20}...", nl=False)
+        sys.stderr.flush()
+        access_times[model] = _access_time(model)
     return access_times
+
+
+def _access_time(model: str) -> Optional[float]:
+    """Seconds one model's access check took, or None (reported on the console) if it failed."""
+    actual_model = resolve_model_name(model)
+    start = time.time()
+    try:
+        if get_model_provider(model) == "ollama":
+            ollama_show(actual_model)
+            click.echo(f" OK (installed; loaded when its trials start, {time.time() - start:.2f}s)")
+            return time.time() - start
+        generate(actual_model, "test", provider=get_provider(actual_model),
+                 options=CallOptions(timeout=ACCESS_CHECK_TIMEOUT,
+                                     log_meta={"testRoutine": TEST_ROUTINE, "purpose": "access-check"}))
+    except TimeoutError:
+        click.echo(f" TIMEOUT (>{ACCESS_CHECK_TIMEOUT}s)")
+        return None
+    except Exception as e:
+        click.echo(f" ERROR: {type(e).__name__}")
+        logger.debug(f"Error testing {model}: {e}")
+        return None
+    elapsed = time.time() - start
+    click.echo(f" OK ({elapsed:.2f}s)")
+    return elapsed
 
 
 def start_ollama_if_needed(models: List[str], allowed: bool) -> None:

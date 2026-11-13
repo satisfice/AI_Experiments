@@ -434,7 +434,27 @@ def set_heading(s: TrialSet) -> List[str]:
     if s.pre_fix_trials():
         lines.append(f"- **Temperature warning:** {s.pre_fix_trials()} of {s.size} trials ran at the "
                      "default temperature (written before the fix)")
+    note = temperature_note(s)
+    if note:
+        lines.append(note)
     return lines + [""]
+
+
+def temperature_note(s: TrialSet) -> Optional[str]:
+    """How temperature applied to the set's trials, from their call-log fields (absent for
+    trials from before 2026-11-13): the value sent, or the model's default and its value
+    where known (Ollama Modelfile). Each different case gets its trial count."""
+    cases = Counter(_temperature_case(t["metadata"]) for t in s.trials if t["metadata"].get("temperatureSource"))
+    if not cases:
+        return None
+    return "- Temperature applied (trials): " + ", ".join(f"{case} ({n})" for case, n in sorted(cases.items()))
+
+
+def _temperature_case(meta: dict) -> str:
+    if meta["temperatureSource"] == "sent":
+        return f"sent {meta.get('temperatureSent')}"
+    default = meta.get("defaultTemperature")
+    return f"model default {default} (Modelfile)" if default is not None else "model default (value not reported)"
 
 
 def cleanup_tables(s: TrialSet) -> List[str]:

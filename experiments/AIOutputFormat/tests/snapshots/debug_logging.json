@@ -277,8 +277,8 @@
       "<LOGTIME> - experiment - DEBUG - Calling generate() for llama3.1:8b (attempt 4/4)",
       "[experiment] [<TIME>] ERROR: TIMEOUT: llama3.1:8b exceeded 300s on prompt file 1/2, iteration 2, attempt 4/4",
       "<LOGTIME> - experiment - ERROR - TIMEOUT: llama3.1:8b exceeded 300s on prompt file 1/2, iteration 2, attempt 4/4",
-      "[experiment] [<TIME>] ERROR: TIMEOUT: llama3.1:8b exceeded 300s (all retries exhausted) - skipping remaining formats and experiments for this model",
-      "<LOGTIME> - experiment - ERROR - TIMEOUT: llama3.1:8b exceeded 300s (all retries exhausted) - skipping remaining formats and experiments for this model",
+      "[experiment] [<TIME>] ERROR: SKIPPING MODEL: llama3.1:8b exceeded 300s (all retries exhausted) - skipping remaining formats and experiments for this model",
+      "<LOGTIME> - experiment - ERROR - SKIPPING MODEL: llama3.1:8b exceeded 300s (all retries exhausted) - skipping remaining formats and experiments for this model",
       "<LOGTIME> - experiment - INFO - Resolved model shortcut 'haiku' to 'claude-haiku-4-5-20251001' (2/2)",
       "<LOGTIME> - experiment - INFO - Creating provider for claude-haiku-4-5-20251001...",
       "<LOGTIME> - providers - INFO - Using anthropic provider for claude-haiku-4-5-20251001",
@@ -346,17 +346,17 @@
       "================================================================================",
       "<LOGTIME> - experiment - INFO - ================================================================================",
       "[experiment] [<TIME>] ERROR: ",
-      "!!! EXPERIMENT COMPLETED WITH TIMEOUTS !!!",
+      "!!! EXPERIMENT COMPLETED WITH SKIPPED MODELS !!!",
       "",
-      "Models that timed out (all retries exhausted) and were skipped:",
-      "  - llama3.1:8b",
+      "Models that were skipped for the rest of the run:",
+      "  - llama3.1:8b: timed out on all 4 attempts",
       "",
       "These models were not processed for remaining experiments.",
       "<LOGTIME> - experiment - ERROR - ",
-      "!!! EXPERIMENT COMPLETED WITH TIMEOUTS !!!",
+      "!!! EXPERIMENT COMPLETED WITH SKIPPED MODELS !!!",
       "",
-      "Models that timed out (all retries exhausted) and were skipped:",
-      "  - llama3.1:8b",
+      "Models that were skipped for the rest of the run:",
+      "  - llama3.1:8b: timed out on all 4 attempts",
       "",
       "These models were not processed for remaining experiments.",
       "================================================================================",
@@ -586,7 +586,7 @@
         "<TIME> DONE [14/24] claudehaiku4520251001/e1/p1/fs/txt/txx/02 -> 20260101000010-e1-p1-fs-claudehaiku4520251001-txx-02.txt (complete)",
         "<TIME> DONE [15/24] claudehaiku4520251001/e1/p2/fs/json/txx/02 -> 20260101000011-e1-p2-fs-claudehaiku4520251001-txx-02.json (complete)",
         "<TIME> DONE [16/24] claudehaiku4520251001/e1/p2/fs/txt/txx/02 -> 20260101000012-e1-p2-fs-claudehaiku4520251001-txx-02.txt (complete)",
-        "<TIME> RUN COMPLETE WITH MISSING ITEMS 16/24 items done; models skipped after timeouts: llama3.1:8b"
+        "<TIME> RUN COMPLETE WITH MISSING ITEMS 16/24 items done; models skipped: llama3.1:8b (timed out on all 4 attempts)"
       ]
     }
   }

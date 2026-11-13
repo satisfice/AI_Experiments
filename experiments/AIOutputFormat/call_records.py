@@ -25,6 +25,9 @@ from providers import PROVIDERS, SERVER_TIMING_FIELDS, ModelResponse, Usage, res
 PROJECTION = {"metadata.response_object": 0, "metadata.kwargs": 0}
 STEMS_PER_QUERY = 1000  # outputFile values per $in query
 OPTIONAL_SETTINGS = ("effort", "think", "numCtx", "timeLimitSeconds")  # copied into trial metadata when set
+# Run-condition fields copied into each trial's metadata as "runConditions" (local models report most).
+RUN_CONDITION_FIELDS = ("ollamaVersion", "digest", "family", "parameterSize", "quantization", "maxContext",
+                        "loadedContext", "gpuShare", "loadSeconds", "modelfileParameters", "supportsTemperature")
 
 
 def _seconds(duration) -> Optional[float]:
@@ -133,25 +136,56 @@ def _timing(records: List[CallRecord], final: Optional[CallRecord]) -> dict:
     return timing
 
 
-def trial_metadata(records: List[CallRecord]) -> dict:
+def _temperature_fields(meta: dict, conditions: Optional[dict]) -> dict:
+    """How temperature applied to the trial: sent (with the value), or the model's default
+    (with the default's value where the run conditions know it: Ollama Modelfiles do)."""
+    if meta.get("temperature") is not None:
+        return {"temperatureSource": "sent", "temperatureSent": meta["temperature"]}
+    fields = {"temperatureSource": "model default"}
+    if conditions and conditions.get("defaultTemperature") is not None:
+        fields["defaultTemperature"] = conditions["defaultTemperature"]
+    return fields
+
+
+def trial_metadata(records: List[CallRecord], conditions: Optional[dict] = None) -> dict:
     """The call-log fields for one trial's metadata in _results.json. Usage is summed over
-    every call that returned a reply; the last such reply is the one saved as the output."""
+    every call that returned a reply; the last such reply is the one saved as the output.
+    conditions is the model's run-conditions record for the run (run_conditions.py), if any."""
     replies = [r for r in records if r.response is not None]
     final = replies[-1] if replies else None
     meta = records[-1].meta
     fields = {"maxOutputTokens": meta.get("maxOutputTokens")}
     # Settings sent only to some models: effort (Claude); think, numCtx, timeLimitSeconds (local)
     fields.update({key: meta[key] for key in OPTIONAL_SETTINGS if meta.get(key) is not None})
+    fields.update(_temperature_fields(meta, conditions))
     fields.update(_completion_fields(final))
     fields["usage"] = sum((r.response.usage for r in replies), Usage()).to_dict()
     fields["timing"] = _timing(records, final)
+    if conditions:
+        fields["runConditions"] = {k: conditions[k] for k in RUN_CONDITION_FIELDS if conditions.get(k) is not None}
     return fields
 
 
+def run_conditions(run_ids: Iterable[str]) -> Dict[tuple, dict]:
+    """(run id, model) -> that model's run-conditions record (run_conditions.py) for the runs."""
+    run_ids = [r for r in set(run_ids) if r]
+    if not run_ids:
+        return {}
+    documents = _find({"metadata.meta.testRoutine": TEST_ROUTINE, "metadata.meta.purpose": "run-conditions",
+                       "metadata.meta.testRunId": {"$in": run_ids}})
+    return {(d["metadata"]["meta"].get("testRunId"), d["metadata"]["meta"].get("model")): d.get("content") or {}
+            for d in documents}
+
+
 def trial_call_metadata(stems: Iterable[str]) -> Dict[str, dict]:
-    """Output-file stem -> trial_metadata() for every stem with call-log records.
-    Stems with no records (outputs from before the call log) are absent."""
-    return {stem: trial_metadata(records) for stem, records in find_trial_calls(stems).items()}
+    """Output-file stem -> trial_metadata() for every stem with call-log records, with the
+    model's run conditions attached. Stems with no records (outputs from before the call
+    log) are absent."""
+    calls = find_trial_calls(stems)
+    conditions = run_conditions(r.meta.get("testRunId") for records in calls.values() for r in records)
+    return {stem: trial_metadata(records, conditions.get((records[-1].meta.get("testRunId"),
+                                                          records[-1].meta.get("model"))))
+            for stem, records in calls.items()}
 
 
 # ---------------------------------------------------------------------------

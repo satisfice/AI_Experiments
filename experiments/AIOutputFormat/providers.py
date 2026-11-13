@@ -79,16 +79,6 @@ def reinitialize_ollama_model(model_name: str, base_url: str = "http://localhost
 OLLAMA_BASE_URL = "http://localhost:11434"
 
 
-def ollama_show(model_name: str, timeout: float = 30) -> dict:
-    """Ollama's /api/show description of an installed model (capabilities, model_info,
-    parameters, details). A control request, not a generation, so not sent through the call
-    log. Raises urllib.error.HTTPError (404) if the model is not installed."""
-    req = urllib.request.Request(f"{OLLAMA_BASE_URL}/api/show", data=json.dumps({"model": model_name}).encode(),
-                                 headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as response:
-        return json.loads(response.read())
-
-
 def ollama_context_length(show: dict) -> Optional[int]:
     """The model's maximum context length from an /api/show reply (model_info.<arch>.context_length)."""
     lengths = [v for k, v in show.get("model_info", {}).items() if k.endswith(".context_length")]
@@ -505,6 +495,11 @@ class ProviderHTTPError(RuntimeError):
     """A provider answered with an HTTP error status (after any retries)."""
 
 
+class ModelNotFound(ProviderHTTPError):
+    """The provider answered 404: the model is not installed (Ollama), retired or misnamed.
+    experiment.py skips the model for the rest of the run instead of failing every trial."""
+
+
 def response_from_body(provider_name: str, body: dict) -> ModelResponse:
     """Parse a provider's JSON reply (for example from the call log) into a ModelResponse."""
     return PROVIDERS[provider_name].parse(body)
@@ -557,8 +552,8 @@ def _post(spec: ProviderSpec, model_name: str, payload: dict, options: CallOptio
             time.sleep(wait)
             continue
         detail = (body or {}).get("error") if body is not None else response.text
-        raise ProviderHTTPError(f"{spec.label} returned HTTP {response.status_code} for {model_name}: "
-                                f"{str(detail)[:500]}")
+        error_class = ModelNotFound if response.status_code == 404 else ProviderHTTPError
+        raise error_class(f"{spec.label} returned HTTP {response.status_code} for {model_name}: {str(detail)[:500]}")
 
 
 def _send(spec: ProviderSpec, model_name: str, prompt: str, options: CallOptions) -> ModelResponse:

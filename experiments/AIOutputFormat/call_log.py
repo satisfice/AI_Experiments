@@ -132,6 +132,16 @@ def now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="milliseconds")
 
 
+def record_run_conditions(meta: dict, conditions: dict) -> None:
+    """Record one model's run conditions (see run_conditions.py) as a call-log document:
+    metadata.meta = meta (purpose "run-conditions"), content = conditions."""
+    try:
+        collection().insert_one({"metadata": {"meta": meta}, "content": conditions})
+    except PyMongoError as error:
+        raise CallLogUnavailable(f"Could not record run conditions for {meta.get('model')} in MongoDB at "
+                                 f"{MONGO_URI}: {error}", meta) from error
+
+
 @dataclass
 class Post:
     """One JSON POST to a model API, with the call-log metadata recorded for it."""
