@@ -27,7 +27,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Callable, Optional
+from typing import Callable, Optional, Tuple
 
 import requests
 from pymongo import MongoClient
@@ -169,9 +169,23 @@ def logged_post(post: Post) -> requests.Response:
 
     Raises TimeoutError or ConnectionError (after recording the failed call) when there is
     no HTTP response, and CallLogUnavailable when the record cannot be written."""
+    return _recorded(post, lambda: requests_logger().logged_request(
+        post.meta, "POST", post.url, headers=post.headers, json=post.payload, timeout=post.timeout))
+
+
+def logged_stream_post(post: Post, consume: Callable) -> Tuple[requests.Response, object]:
+    """Send post as a streaming request through logged_requests; consume(response) reads the
+    stream (and may stop early) and returns the body to record. Returns (response, body).
+    Errors as logged_post."""
+    return _recorded(post, lambda: requests_logger().logged_stream(
+        post.meta, post.url, consume, headers=post.headers, json=post.payload, timeout=post.timeout))
+
+
+def _recorded(post: Post, send: Callable):
+    """Run send() (a logged_requests call for post), turning a missing response into a recorded
+    failed call plus TimeoutError/ConnectionError, and a MongoDB failure into CallLogUnavailable."""
     try:
-        return requests_logger().logged_request(post.meta, "POST", post.url, headers=post.headers,
-                                                json=post.payload, timeout=post.timeout)
+        return send()
     except requests.Timeout as error:
         record_failed_call(post, "timeout", error)
         raise TimeoutError(f"No response from {post.url} within {post.timeout}s") from error

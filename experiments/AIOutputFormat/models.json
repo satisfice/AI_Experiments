@@ -1,6 +1,7 @@
 {
   "settings": {
-    "max_output_tokens": 8192
+    "max_output_tokens": 25000,
+    "local_time_limit_seconds": 60
   },
   "ollama": {
     "supports_temperature": true,
@@ -8,20 +9,37 @@
       "llama318b": {
         "name": "llama3.1:8b",
         "color": "#C8A2C8",
-        "timeout_seconds": 300
+        "timeout_seconds": 300,
+        "num_ctx": 8192,
+        "max_output_tokens": 6144
       },
       "gemma": {
         "name": "gemma3:12b",
-        "color": "#DA70D6"
+        "color": "#DA70D6",
+        "num_ctx": 8192,
+        "max_output_tokens": 6144
       },
       "qwen38b": {
         "name": "qwen3:8b",
-        "color": "#FFFF00"
+        "color": "#FFFF00",
+        "num_ctx": 8192,
+        "max_output_tokens": 6144,
+        "think": true
       },
       "deepseekr1": {
         "name": "deepseek-r1:8b",
         "color": "#A0522D",
-        "timeout_seconds": 300
+        "timeout_seconds": 300,
+        "num_ctx": 8192,
+        "max_output_tokens": 6144,
+        "think": true
+      },
+      "gptoss20b": {
+        "name": "gpt-oss:20b",
+        "color": "#4682B4",
+        "num_ctx": 8192,
+        "max_output_tokens": 6144,
+        "think": "medium"
       }
     }
   },
@@ -58,7 +76,8 @@
       },
       "gpt4omini": {
         "name": "gpt-4o-mini-2024-07-18",
-        "color": "#20B2AA"
+        "color": "#20B2AA",
+        "max_output_tokens": 16384
       },
       "gpt41nano": {
         "name": "gpt-4.1-nano-2025-04-14",

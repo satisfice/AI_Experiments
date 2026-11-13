@@ -55,6 +55,7 @@ Local copy for experiments/AIOutputFormat, taken from c:/code/logged_requests an
     - Removed an unused import (statistics.mode).
     - logResponse and mongo_uri are keyword-only options (**options), with the same defaults;
       an unknown keyword raises TypeError as before.
+    - logged_stream: streaming requests, logged after the caller has read the stream.
 """
 
 import requests
@@ -287,8 +288,32 @@ class loggedRequests:
                 self._log(res, exchange)
                 return res
 
-    def _log(self, res, exchange):
+    def logged_stream(self, meta, url, consume, **kwargs):
+        """Send a streaming request (method kwargs["method"], default POST), let
+        consume(response) read the stream (it may stop early, for example at a time limit),
+        then log one document whose content is what consume returned. Returns
+        (response, content). Live requests only (no VCR).
+
+        Added in the local copy: logged_request cannot be used for streams, because logging
+        reads the whole body before the caller sees the response."""
+        method = kwargs.pop("method", "POST")
+        exchange = _Exchange(meta, method, url, {**kwargs, "stream": True})
+        start_time = time.perf_counter()
+        res = exchange.send()
+        try:
+            content = consume(res)
+        finally:
+            res.close()
+            # The body is stored as content; mark it read so pickling the response object
+            # does not try to read a closed (possibly part-read) stream.
+            res._content, res._content_consumed = b"", True
+        exchange.seconds = time.perf_counter() - start_time
+        self._log(res, exchange, content)
+        return res, content
+
+    def _log(self, res, exchange, content=None):
         """Insert one {"metadata", "content"} document for a completed request (if logging is on).
+        content is the body to store; None means the response's JSON (or text).
 
         Credential headers are redacted first. If the insert fails, the response is attached
         to the exception as `unlogged_response` before it propagates."""
@@ -296,10 +321,13 @@ class loggedRequests:
             return
         _redact_sent_request(res)
         resObject = jsonpickle.encode(res) if self.logResponse else {"logged_response":"not logged"}
-        try:
-            save_content = res.json()
-        except Exception:
-            save_content = res.text
+        if content is not None:
+            save_content = content
+        else:
+            try:
+                save_content = res.json()
+            except Exception:
+                save_content = res.text
         save_meta = {"meta":exchange.meta,"url":exchange.url ,"start_time":exchange.started.strftime("%a, %d %b %Y %H:%M:%S %Z"), "response_time":res.headers.get("Date","N/A"), "method":exchange.method, "kwargs":_redacted_kwargs(exchange.kwargs), "response_code":res.status_code, "duration":f"{exchange.seconds:.2f} seconds", "liveness":exchange.cache, "response_object":resObject}
         try:
             self.col.insert_one({"metadata":save_meta,"content":save_content})

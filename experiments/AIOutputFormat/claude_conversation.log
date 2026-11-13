@@ -602,3 +602,33 @@ CLAUDE: Done.
   - logged_requests.py: 9.68 (was 9.14).
   - trial_loading.py: 9.68 (unchanged).
 - requirements.txt and README updated.
+
+USER: Review the experiment.py code. Anticipate that I will be calling other local models -- qwen, deepseek, or others -- for experiments. Note any bugs in the files or the overall architecture.
+
+CLAUDE: Checked live against Ollama 0.34 and offline. Findings:
+1. Ollama ran every model with a 4,096-token context (num_ctx never sent) against an 8,192 output cap.
+2. Provider chosen by name prefix, so gpt-oss:20b (installed) would go to OpenAI.
+3. Thinking uncontrolled and unrecorded.
+4. Model defaults and run conditions (digest, quantization, Modelfile sampling) not recorded.
+5. The 10 s access check fails local thinking/large models.
+6. A missing model fails every iteration.
+7. Hyphens in prompt/experiment names corrupt filename parsing (addresses-soft.prompt exists).
+8. Sanitized model names collide (qwen3:14b / qwen3.1:4b).
+9. Timeouts reinitialize Ollama even for cloud models.
+10. Prompt files read as cp1252.
+11. Smaller issues.
+
+USER: 1 with Anthropic's or OpenAI's output-token recommendation, adapted for local models with a 60-second cut-off for inconclusive trials. 2-6, 8-11: fix (4: pass temperatures where accepted, record defaults, implement run-condition recording). 7: pause (prompt variations moving into one file; put on Claude's TODO). Every per-model fact from models.json; num_ctx and think per model; record run conditions; summarize takes data from logs. Thinking on. Explain the context-size choice; how to run without prompts.
+
+CLAUDE: Explained num_ctx options; recommended a fixed value per model. Explained how to run without being prompted.
+
+USER: Option A; stream and save partial output; loading excluded; track new files; take the recommendations.
+
+CLAUDE: First group (#2, #1, #3) done.
+- Provider: now from the models.json section.
+- Output cap: 25,000 (OpenAI's documented "at least 25,000 tokens for reasoning and outputs", inside Anthropic's 16k-64k range); per-model max_output_tokens override (gpt4omini 16,384).
+- Local models: streamed through a new logged_requests.logged_stream and cut off 60 s after the first chunk, saved as incomplete "time-limit" with streamed chunks as estimated output tokens. num_ctx and think sent per model; reasoning tokens estimated from the thinking text's share of generated characters.
+- Settings check against Ollama /api/show before any call (new model_checks.py, which also takes the pre-run checks out of experiment.py).
+- Found on this machine (8 GB RTX A2000): qwen3:8b fits the GPU at num_ctx 8,192 (6.2 GB) but only 66% at 28,672, where it slowed to about 16 tok/s and hit the time limit. Local models set to num_ctx 8,192 / max_output_tokens 6,144; gpt-oss:20b never fits (45% at 4,096).
+- Live runs: localcheck with qwen3:8b, deepseek-r1:8b and gpt-oss:20b, kept in results/ and MongoDB.
+- Also fixed: console output now UTF-8 (the access report's check marks crashed piped runs).

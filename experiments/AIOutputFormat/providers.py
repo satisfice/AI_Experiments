@@ -11,8 +11,9 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Callable, Mapping, Optional
 from dotenv import load_dotenv
-from call_log import Post, logged_post, now_iso
-from config import get_max_output_tokens, get_model_effort, get_model_timeout
+from call_log import Post, logged_post, logged_stream_post, now_iso
+from config import (get_local_time_limit, get_max_output_tokens, get_model_effort, get_model_num_ctx,
+                    get_model_provider, get_model_think, get_model_timeout)
 from utils import print_error
 
 # Load environment variables from .env file if it exists
@@ -24,28 +25,18 @@ logger = logging.getLogger(__name__)
 
 def get_provider(model_name: str):
     """
-    Get provider type for a model name.
-    Returns a callable that takes (model_name, prompt, options) and returns a ModelResponse.
+    Provider callable for a model: (model_name, prompt, options) -> ModelResponse.
 
-    Model name formats:
-    - Local Ollama: "llama3.1:8b", "gemma3:12b"
-    - OpenAI: "gpt-4", "gpt-3.5-turbo"
-    - Anthropic: "claude-opus", "claude-haiku" (defaults to haiku)
+    The provider is the models.json section the model is listed under ("ollama", "openai",
+    "anthropic"), never a guess from the name: gpt-oss:20b is a local Ollama model even though
+    its name starts with "gpt-". Raises ValueError for a model not in models.json.
     """
-    logger.debug(f"Getting provider for model: {model_name}")
-
-    if model_name.startswith("gpt-"):
-        logger.info(f"Using OpenAI provider for {model_name}")
-        return invoke_openai
-
-    elif model_name.startswith("claude-"):
-        logger.info(f"Using Anthropic provider for {model_name}")
-        return invoke_anthropic
-
-    else:
-        # Assume Ollama for all other models
-        logger.info(f"Using Ollama provider for {model_name}")
-        return invoke_ollama
+    provider = get_model_provider(model_name)
+    if provider not in PROVIDER_FUNCTIONS:
+        raise ValueError(f"Model '{model_name}' is not configured in models.json (provider section "
+                         f"'{provider}'); add it under \"ollama\", \"openai\" or \"anthropic\".")
+    logger.info(f"Using {provider} provider for {model_name}")
+    return PROVIDER_FUNCTIONS[provider]
 
 
 def reinitialize_ollama_model(model_name: str, base_url: str = "http://localhost:11434") -> bool:
@@ -86,6 +77,55 @@ def reinitialize_ollama_model(model_name: str, base_url: str = "http://localhost
 
 
 OLLAMA_BASE_URL = "http://localhost:11434"
+
+
+def ollama_show(model_name: str, timeout: float = 30) -> dict:
+    """Ollama's /api/show description of an installed model (capabilities, model_info,
+    parameters, details). A control request, not a generation, so not sent through the call
+    log. Raises urllib.error.HTTPError (404) if the model is not installed."""
+    req = urllib.request.Request(f"{OLLAMA_BASE_URL}/api/show", data=json.dumps({"model": model_name}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        return json.loads(response.read())
+
+
+def ollama_context_length(show: dict) -> Optional[int]:
+    """The model's maximum context length from an /api/show reply (model_info.<arch>.context_length)."""
+    lengths = [v for k, v in show.get("model_info", {}).items() if k.endswith(".context_length")]
+    return lengths[0] if lengths else None
+
+
+def ollama_setting_problems(model_name: str, show: dict) -> list:
+    """Problems with a local model's models.json settings, checked against what Ollama reports:
+    num_ctx must hold the output cap and fit the model's maximum context; "think" must be set
+    for a model that can think (thinking stays on, and is recorded) and absent for one that can't."""
+    return _context_problems(model_name, show) + _think_problems(model_name, show)
+
+
+def _context_problems(model_name: str, show: dict) -> list:
+    """num_ctx must hold the output cap and fit the model's maximum context."""
+    problems = []
+    num_ctx, cap = get_model_num_ctx(model_name), get_max_output_tokens(model_name)
+    maximum = ollama_context_length(show)
+    if num_ctx < cap:
+        problems.append(f"num_ctx {num_ctx} is smaller than its output cap {cap}")
+    if maximum and num_ctx > maximum:
+        problems.append(f"num_ctx {num_ctx} exceeds the model's maximum context {maximum}; "
+                        f"set \"num_ctx\" (and \"max_output_tokens\" below it) in models.json")
+    return problems
+
+
+def _think_problems(model_name: str, show: dict) -> list:
+    """"think" must be set for a model that can think and absent for one that cannot."""
+    problems = []
+    can_think = "thinking" in (show.get("capabilities") or [])
+    think = get_model_think(model_name)
+    if can_think and think is None:
+        problems.append("it can think but has no \"think\" setting in models.json (true, or "
+                        "\"low\"/\"medium\"/\"high\" for gpt-oss)")
+    if not can_think and think is not None:
+        problems.append(f"it cannot think, but models.json sets \"think\": {json.dumps(think)}")
+    return problems
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
 ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "https://api.anthropic.com")
 # Anthropic API version header; the value anthropic SDK 2.6.0 sent (anthropic/_constants.py).
@@ -113,6 +153,9 @@ class Usage:
     cached_input_tokens: the part of input_tokens read from a prompt cache, where reported.
     cache_write_tokens:  the part of input_tokens written to a prompt cache (Anthropic only;
                          priced differently from other input).
+    estimated:           camelCase names of the fields that are estimates rather than the
+                         provider's count (Ollama: reasoningTokens always, from the share of
+                         thinking text; outputTokens when a reply was cut off at the time limit).
     Counts use each provider's own tokenizer, so they do not compare across model families.
     """
     input_tokens: Optional[int] = None
@@ -120,6 +163,7 @@ class Usage:
     reasoning_tokens: Optional[int] = None
     cached_input_tokens: Optional[int] = None
     cache_write_tokens: Optional[int] = None
+    estimated: frozenset = frozenset()
 
     @property
     def total_tokens(self) -> Optional[int]:
@@ -131,13 +175,18 @@ class Usage:
                      _sum_known(self.output_tokens, other.output_tokens),
                      _sum_known(self.reasoning_tokens, other.reasoning_tokens),
                      _sum_known(self.cached_input_tokens, other.cached_input_tokens),
-                     _sum_known(self.cache_write_tokens, other.cache_write_tokens))
+                     _sum_known(self.cache_write_tokens, other.cache_write_tokens),
+                     self.estimated | other.estimated)
 
     def to_dict(self) -> dict:
-        """camelCase dict for results.json and the token report; unreported fields are null."""
-        return {"inputTokens": self.input_tokens, "outputTokens": self.output_tokens,
-                "reasoningTokens": self.reasoning_tokens, "cachedInputTokens": self.cached_input_tokens,
-                "cacheWriteTokens": self.cache_write_tokens, "totalTokens": self.total_tokens}
+        """camelCase dict for results.json and the token report; unreported fields are null.
+        "estimated" lists estimated fields, and is present only when there are any."""
+        fields = {"inputTokens": self.input_tokens, "outputTokens": self.output_tokens,
+                  "reasoningTokens": self.reasoning_tokens, "cachedInputTokens": self.cached_input_tokens,
+                  "cacheWriteTokens": self.cache_write_tokens, "totalTokens": self.total_tokens}
+        if self.estimated:
+            fields["estimated"] = sorted(self.estimated)
+        return fields
 
 
 @dataclass(frozen=True)
@@ -187,25 +236,85 @@ def _detail(raw: dict, group: str, name: str) -> Optional[int]:
 
 def _ollama_payload(model_name: str, prompt: str, temperature: Optional[float]) -> dict:
     """
-    Request body for /api/generate.
+    Request body for /api/generate (streamed, so a reply can be cut off at the time limit).
 
     - shift=False: when the context window fills, stop with done_reason "length" instead of
       discarding older tokens (the prompt first) and generating on. With shifting on, a model
       stuck repeating itself never stops (seen with llama3.1:8b at temperature 0.1).
-    - options.num_predict: the shared output cap (thinking included), get_max_output_tokens().
+    - options.num_predict: the model's output cap (thinking included), get_max_output_tokens().
+    - options.num_ctx: the context window, get_model_num_ctx(); without it Ollama loads the
+      model with 4,096 tokens, so the context, not the cap, would end long replies.
+    - think: the model's "think" setting from models.json, sent only when set (models without
+      thinking reject it). Ollama then returns the reasoning in a separate "thinking" field.
     - options.temperature: only when given, so None leaves the model's default.
 
-    Verified on Ollama 0.34.0: both limits return HTTP 200 with done_reason "length".
+    Verified on Ollama 0.34.0: both limits return done_reason "length".
     """
-    options = {"num_predict": get_max_output_tokens()}
+    options = {"num_predict": get_max_output_tokens(model_name), "num_ctx": get_model_num_ctx(model_name)}
     if temperature is not None:  # 0.0 is a real value, so test against None
         options["temperature"] = temperature
-    return {"model": model_name, "prompt": prompt, "stream": False, "shift": False, "options": options}
+    payload = {"model": model_name, "prompt": prompt, "stream": True, "shift": False, "options": options}
+    think = get_model_think(model_name)
+    if think is not None:
+        payload["think"] = think
+    return payload
+
+
+TIME_LIMIT_REASON = "time-limit"   # incompleteReason of a local reply cut off at the time limit
+
+
+@dataclass
+class OllamaStream:
+    """Accumulates a streamed Ollama reply. The time limit counts from the first chunk, so
+    loading the model and reading the prompt do not count against it."""
+    time_limit: float
+    response: list = field(default_factory=list)
+    thinking: list = field(default_factory=list)
+    chunks: int = 0
+    final: Optional[dict] = None
+    first_chunk_at: Optional[float] = None
+
+    def add(self, event: dict) -> bool:
+        """Take one streamed event; False when reading should stop (done, or out of time)."""
+        if self.first_chunk_at is None:
+            self.first_chunk_at = time.monotonic()
+        self.response.append(event.get("response") or "")
+        self.thinking.append(event.get("thinking") or "")
+        self.chunks += 1
+        if event.get("done"):
+            self.final = event
+            return False
+        return time.monotonic() - self.first_chunk_at < self.time_limit
+
+    def body(self, model_name: str) -> dict:
+        """The reply as one body: the final event's fields (counts and timings) with the full
+        response and thinking text. Cut off at the time limit, there is no final event:
+        done_reason is "time-limit" and streamedChunks stands in for the token count."""
+        body = dict(self.final) if self.final else {"model": model_name, "done": False,
+                                                    "done_reason": TIME_LIMIT_REASON,
+                                                    "timeLimitSeconds": self.time_limit}
+        body.update(response="".join(self.response), thinking="".join(self.thinking), streamedChunks=self.chunks)
+        return body
+
+
+def _consume_ollama_stream(model_name: str, time_limit: float) -> Callable:
+    """A consume(response) function for logged_stream_post: reads Ollama's NDJSON stream until
+    it is done or the time limit passes, and returns the body to record and parse. An error
+    status returns {"error": <response text>}."""
+    def consume(res) -> dict:
+        if res.status_code != 200:
+            return {"error": res.text}
+        stream = OllamaStream(time_limit)
+        for line in res.iter_lines():
+            if line and not stream.add(json.loads(line)):
+                break
+        return stream.body(model_name)
+    return consume
 
 
 # Ollama reply fields that are usage or timing (durations are in nanoseconds).
-OLLAMA_USAGE_FIELDS = ("prompt_eval_count", "eval_count", "total_duration", "load_duration",
-                       "prompt_eval_duration", "eval_duration")
+OLLAMA_USAGE_FIELDS = ("prompt_eval_count", "prompt_eval_cached_count", "eval_count", "total_duration",
+                       "load_duration", "prompt_eval_duration", "eval_duration", "streamedChunks")
 # Ollama duration field -> provider-neutral timing name (seconds).
 OLLAMA_TIMING_NAMES = {"total_duration": "serverSeconds", "load_duration": "loadSeconds",
                        "prompt_eval_duration": "promptEvalSeconds", "eval_duration": "evalSeconds"}
@@ -213,17 +322,37 @@ OLLAMA_TIMING_NAMES = {"total_duration": "serverSeconds", "load_duration": "load
 SERVER_TIMING_FIELDS = tuple(OLLAMA_TIMING_NAMES.values())
 
 
+def _reasoning_share(output_tokens: Optional[int], thinking: str, response: str) -> Optional[int]:
+    """Estimated reasoning tokens: the output count split by the thinking text's share of all
+    generated characters. Ollama counts thinking inside eval_count and does not report it apart."""
+    if not output_tokens or not thinking:
+        return None
+    return round(output_tokens * len(thinking) / (len(thinking) + len(response)))
+
+
+def ollama_usage(result: dict) -> Usage:
+    """Normalize an Ollama reply's counts. Output is eval_count, or for a reply cut off at the
+    time limit (no final counts) the number of streamed chunks, about one token each."""
+    estimated = {"reasoningTokens"} if result.get("thinking") else set()
+    output = result.get("eval_count")
+    if output is None and result.get("streamedChunks") is not None:
+        output = result["streamedChunks"]
+        estimated.add("outputTokens")
+    return Usage(result.get("prompt_eval_count"), output,
+                 _reasoning_share(output, result.get("thinking") or "", result.get("response") or ""),
+                 result.get("prompt_eval_cached_count"), None, frozenset(estimated))
+
+
 def ollama_response(result: dict) -> ModelResponse:
-    """ModelResponse from an Ollama reply. eval_count includes any thinking tokens; Ollama
-    does not report them apart, so reasoning_tokens stays None."""
+    """ModelResponse from an Ollama reply (one streamed reply assembled by OllamaStream, or a
+    non-streamed reply). The thinking text is not part of the answer; it stays in the call log."""
     if "response" not in result:
         raise ValueError(f"Unexpected Ollama response: {result}")
     done_reason = result.get("done_reason", "stop")
     raw = {name: result[name] for name in OLLAMA_USAGE_FIELDS if name in result}
     timing = {OLLAMA_TIMING_NAMES[name]: round(raw[name] / 1e9, 3) for name in OLLAMA_TIMING_NAMES if name in raw}
     return ModelResponse(*_completion("Ollama", result["response"], done_reason, "stop"),
-                         Usage(raw.get("prompt_eval_count"), raw.get("eval_count")), raw, timing,
-                         result.get("model"))
+                         ollama_usage(result), raw, timing, result.get("model"))
 
 
 # ---------------------------------------------------------------------------
@@ -274,7 +403,7 @@ def _openai_payload(model_name: str, prompt: str, temperature: Optional[float]) 
     """Chat Completions request body. max_completion_tokens (max_tokens is deprecated)
     counts reasoning tokens too."""
     return {"model": model_name, "messages": [{"role": "user", "content": prompt}],
-            "max_completion_tokens": get_max_output_tokens(), **temperature_kwargs(temperature)}
+            "max_completion_tokens": get_max_output_tokens(model_name), **temperature_kwargs(temperature)}
 
 
 def openai_response(body: dict) -> ModelResponse:
@@ -299,8 +428,8 @@ def _anthropic_payload(model_name: str, prompt: str, temperature: Optional[float
     top_p/top_k return a 400 on every Claude model; invoke_anthropic refuses a temperature
     before we get here. Source: https://platform.claude.com/docs/en/api/migration-2026-10-21
     output_config.effort is sent only if models.json sets "effort" for the model.
-    max_tokens is the shared cap; thinking counts against it."""
-    payload = {"model": model_name, "max_tokens": get_max_output_tokens(),
+    max_tokens is the model's output cap; thinking counts against it."""
+    payload = {"model": model_name, "max_tokens": get_max_output_tokens(model_name),
                "messages": [{"role": "user", "content": prompt}]}
     effort = get_model_effort(model_name)
     if effort:
@@ -325,6 +454,24 @@ def anthropic_response(body: dict) -> ModelResponse:
 # Sending a request through the call log
 # ---------------------------------------------------------------------------
 
+def _send_plain(post: Post, model_name: str) -> tuple:
+    """One non-streamed request through the call log: (response, None); the body is read
+    from the response when its status is 200."""
+    return logged_post(post), None
+
+
+def _send_ollama_stream(post: Post, model_name: str) -> tuple:
+    """One streamed Ollama request through the call log, cut off at the model's time limit:
+    (response, assembled body)."""
+    return logged_stream_post(post, _consume_ollama_stream(model_name, get_local_time_limit(model_name)))
+
+
+def _ollama_meta(model_name: str) -> dict:
+    """Call-log settings specific to local models: context window, thinking and time limit."""
+    return {"numCtx": get_model_num_ctx(model_name), "think": get_model_think(model_name),
+            "timeLimitSeconds": get_local_time_limit(model_name)}
+
+
 @dataclass(frozen=True)
 class ProviderSpec:
     """How to call one provider's HTTP API and read its reply."""
@@ -334,10 +481,13 @@ class ProviderSpec:
     headers: Callable[[], dict]
     payload: Callable[[str, str, Optional[float]], dict]   # (model, prompt, temperature) -> body
     parse: Callable[[dict], ModelResponse]                 # reply body -> ModelResponse
+    send: Callable[[Post, str], tuple] = _send_plain        # (post, model) -> (response, body or None)
+    extra_meta: Callable[[str], dict] = lambda model_name: {}   # provider-specific call-log fields
 
 
 OLLAMA = ProviderSpec("ollama", "Ollama", f"{OLLAMA_BASE_URL}/api/generate",
-                      lambda: {"Content-Type": "application/json"}, _ollama_payload, ollama_response)
+                      lambda: {"Content-Type": "application/json"}, _ollama_payload, ollama_response,
+                      _send_ollama_stream, _ollama_meta)
 OPENAI = ProviderSpec("openai", "OpenAI", f"{OPENAI_BASE_URL}/chat/completions",
                       _openai_headers, _openai_payload, openai_response)
 ANTHROPIC = ProviderSpec("anthropic", "Anthropic", f"{ANTHROPIC_BASE_URL}/v1/messages",
@@ -364,8 +514,8 @@ def _call_meta(spec: ProviderSpec, model_name: str, options: CallOptions, http_t
     """The call-log metadata for one HTTP request: the caller's log_meta plus the provider,
     the model asked for, the request settings, the HTTP try number and the send time."""
     return {**options.log_meta, "provider": spec.name, "model": model_name, "temperature": options.temperature,
-            "effort": get_model_effort(model_name), "maxOutputTokens": get_max_output_tokens(),
-            "httpTry": http_try, "sentAt": now_iso()}
+            "effort": get_model_effort(model_name), "maxOutputTokens": get_max_output_tokens(model_name),
+            **spec.extra_meta(model_name), "httpTry": http_try, "sentAt": now_iso()}
 
 
 def _should_retry(response) -> bool:
@@ -398,16 +548,17 @@ def _post(spec: ProviderSpec, model_name: str, payload: dict, options: CallOptio
     for http_try in range(1, MAX_HTTP_TRIES + 1):
         meta = _call_meta(spec, model_name, options, http_try)
         logger.debug(f"{spec.label} HTTP POST to {spec.url} for {model_name} (try {http_try}, timeout={options.timeout}s)")
-        response = logged_post(Post(meta, spec.url, spec.headers(), payload, options.timeout))
+        response, body = spec.send(Post(meta, spec.url, spec.headers(), payload, options.timeout), model_name)
         if response.status_code == 200:
-            return _reply_json(spec, model_name, response)
+            return body if body is not None else _reply_json(spec, model_name, response)
         if http_try < MAX_HTTP_TRIES and _should_retry(response):
             wait = _retry_wait(response, http_try)
             logger.warning(f"{spec.label} HTTP {response.status_code} for {model_name}; retrying in {wait:.1f}s")
             time.sleep(wait)
             continue
+        detail = (body or {}).get("error") if body is not None else response.text
         raise ProviderHTTPError(f"{spec.label} returned HTTP {response.status_code} for {model_name}: "
-                                f"{response.text[:500]}")
+                                f"{str(detail)[:500]}")
 
 
 def _send(spec: ProviderSpec, model_name: str, prompt: str, options: CallOptions) -> ModelResponse:
@@ -453,6 +604,10 @@ def invoke_anthropic(model_name: str, prompt: str, options: CallOptions) -> Mode
             "rejects temperature on every Claude model (API version 2026-10-21). "
             "Set \"supports_temperature\": false for \"anthropic\" in models.json.")
     return _send(ANTHROPIC, model_name, prompt, options)
+
+
+# models.json provider section -> provider callable (see get_provider)
+PROVIDER_FUNCTIONS = {"ollama": invoke_ollama, "openai": invoke_openai, "anthropic": invoke_anthropic}
 
 
 # ---------------------------------------------------------------------------

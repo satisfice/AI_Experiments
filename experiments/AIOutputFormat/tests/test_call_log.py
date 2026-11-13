@@ -7,6 +7,7 @@ Run (from experiments/AIOutputFormat):
     python -m unittest tests.test_call_log -v
 """
 
+import dataclasses
 import json
 import sys
 import unittest
@@ -100,18 +101,22 @@ class ReplyParsingTests(unittest.TestCase):
 class HttpRetryTests(unittest.TestCase):
     """429/5xx are retried with a new call-log record per try; other errors are not."""
 
+    # A non-streaming spec with no credentials, so no API key or network is involved.
+    SPEC = dataclasses.replace(providers.OPENAI, headers=lambda: {})
+
     def post(self, responses):
         with mock.patch.object(providers, "logged_post", side_effect=responses) as sent, \
                 mock.patch.object(providers.time, "sleep") as slept:
-            reply = providers._post(providers.OLLAMA, "llama3.1:8b", {}, CallOptions(timeout=5, log_meta={"attempt": 1}))
+            reply = providers._post(self.SPEC, "gpt-4.1-mini-2025-04-14", {},
+                                    CallOptions(timeout=5, log_meta={"attempt": 1}))
         return reply, sent, slept
 
     def test_429_then_success(self):
         reply, sent, slept = self.post([http_response(429, headers={"retry-after": "2"}),
-                                        http_response(200, {"response": "cat"})])
-        self.assertEqual({"response": "cat"}, reply)
+                                        http_response(200, {"choices": []})])
+        self.assertEqual({"choices": []}, reply)
         self.assertEqual([1, 2], [c.args[0].meta["httpTry"] for c in sent.call_args_list])
-        self.assertEqual({"attempt": 1, "provider": "ollama", "model": "llama3.1:8b"},
+        self.assertEqual({"attempt": 1, "provider": "openai", "model": "gpt-4.1-mini-2025-04-14"},
                          {k: sent.call_args_list[0].args[0].meta[k] for k in ("attempt", "provider", "model")})
         slept.assert_called_once_with(2.0)
 
@@ -123,6 +128,59 @@ class HttpRetryTests(unittest.TestCase):
     def test_gives_up_after_three_tries(self):
         with self.assertRaises(providers.ProviderHTTPError):
             self.post([http_response(529)] * 3)
+
+
+class LocalModelTests(unittest.TestCase):
+    """Ollama: routing from models.json, streaming with the time limit, token estimates,
+    and the settings check against what Ollama reports."""
+
+    def test_provider_comes_from_models_json(self):
+        self.assertIs(providers.invoke_ollama, providers.get_provider("gpt-oss:20b"))  # name starts "gpt-"
+        self.assertIs(providers.invoke_openai, providers.get_provider("gpt41mini"))
+        with self.assertRaises(ValueError):
+            providers.get_provider("no-such-model:1b")
+
+    def test_stream_completes(self):
+        stream = providers.OllamaStream(time_limit=60)
+        events = [{"thinking": "hmm"}, {"response": "cat"}, {"response": "", "done": True, "done_reason": "stop",
+                                                            "eval_count": 3, "prompt_eval_count": 5}]
+        self.assertEqual([True, True, False], [stream.add(e) for e in events])
+        body = stream.body("qwen3:8b")
+        self.assertEqual(("cat", "hmm", "stop", 3), (body["response"], body["thinking"], body["done_reason"],
+                                                     body["eval_count"]))
+
+    def test_stream_cut_off_at_time_limit(self):
+        stream = providers.OllamaStream(time_limit=60)
+        # first chunk: start the clock (0) and check it (0); then 30 s and 61 s after the first chunk
+        with mock.patch.object(providers.time, "monotonic", side_effect=[0.0, 0.0, 30.0, 61.0]):
+            self.assertTrue(stream.add({"response": "cat\n"}))   # first chunk starts the clock
+            self.assertTrue(stream.add({"response": "dog\n"}))
+            self.assertFalse(stream.add({"response": "eel"}))
+        reply = providers.ollama_response(stream.body("qwen3:8b"))
+        self.assertEqual(("cat\ndog\neel", False, "time-limit"), (reply.text, reply.complete, reply.incomplete_reason))
+        self.assertEqual(3, reply.usage.output_tokens)
+        self.assertEqual(frozenset({"outputTokens"}), reply.usage.estimated)
+
+    def test_reasoning_estimated_from_thinking_share(self):
+        usage = providers.ollama_usage({"response": "a" * 25, "thinking": "t" * 75, "eval_count": 200,
+                                        "prompt_eval_count": 9, "prompt_eval_cached_count": 4})
+        self.assertEqual((200, 150, 4), (usage.output_tokens, usage.reasoning_tokens, usage.cached_input_tokens))
+        self.assertEqual(["reasoningTokens"], usage.to_dict()["estimated"])
+
+    def test_payload_sends_context_and_thinking(self):
+        payload = providers._ollama_payload("qwen3:8b", "List animals.", None)
+        self.assertEqual((True, True), (payload["stream"], payload["think"]))
+        self.assertEqual((8192, 6144), (payload["options"]["num_ctx"], payload["options"]["num_predict"]))
+        self.assertNotIn("think", providers._ollama_payload("llama3.1:8b", "List animals.", 0.5))
+
+    def test_setting_problems(self):
+        show = {"capabilities": ["completion", "thinking"], "model_info": {"qwen3.context_length": 4096}}
+        problems = providers.ollama_setting_problems("qwen3:8b", show)
+        self.assertEqual(1, len(problems))
+        self.assertIn("exceeds the model's maximum context 4096", problems[0])
+        no_think = {"capabilities": ["completion"], "model_info": {"llama.context_length": 131072}}
+        self.assertIn("cannot think", providers.ollama_setting_problems("qwen3:8b", no_think)[0])
+        self.assertEqual([], providers.ollama_setting_problems("llama3.1:8b", no_think))
 
 
 def document(meta, content=None, **metadata):

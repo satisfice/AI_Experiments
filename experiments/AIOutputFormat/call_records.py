@@ -24,6 +24,7 @@ from providers import PROVIDERS, SERVER_TIMING_FIELDS, ModelResponse, Usage, res
 # large and not needed for analysis; they stay in MongoDB.
 PROJECTION = {"metadata.response_object": 0, "metadata.kwargs": 0}
 STEMS_PER_QUERY = 1000  # outputFile values per $in query
+OPTIONAL_SETTINGS = ("effort", "think", "numCtx", "timeLimitSeconds")  # copied into trial metadata when set
 
 
 def _seconds(duration) -> Optional[float]:
@@ -139,8 +140,8 @@ def trial_metadata(records: List[CallRecord]) -> dict:
     final = replies[-1] if replies else None
     meta = records[-1].meta
     fields = {"maxOutputTokens": meta.get("maxOutputTokens")}
-    if meta.get("effort"):
-        fields["effort"] = meta["effort"]
+    # Settings sent only to some models: effort (Claude); think, numCtx, timeLimitSeconds (local)
+    fields.update({key: meta[key] for key in OPTIONAL_SETTINGS if meta.get(key) is not None})
     fields.update(_completion_fields(final))
     fields["usage"] = sum((r.response.usage for r in replies), Usage()).to_dict()
     fields["timing"] = _timing(records, final)
@@ -159,11 +160,13 @@ def trial_call_metadata(stems: Iterable[str]) -> Dict[str, dict]:
 
 # Call metadata copied into each row, in column order.
 ROW_META_FIELDS = ("sentAt", "testRunId", "outputFile", "purpose", "provider", "model", "experiment", "prompt",
-                   "format", "formatHardness", "temperature", "effort", "maxOutputTokens", "attempt", "httpTry")
-# Every column of call_rows(), in order.
+                   "format", "formatHardness", "temperature", "effort", "think", "numCtx", "timeLimitSeconds",
+                   "maxOutputTokens", "attempt", "httpTry")
+# Every column of call_rows(), in order. estimatedFields names the token columns that are
+# estimates (space-separated), e.g. "reasoningTokens" for Ollama thinking models.
 ROW_FIELDS = (ROW_META_FIELDS + ("servedModel", "requestId", "serviceTier", "responseCode", "outcome", "seconds",
                                  "responseComplete", "incompleteReason")
-              + tuple(Usage().to_dict().keys()))
+              + tuple(Usage().to_dict().keys()) + ("estimatedFields",))
 
 
 def _reply_fields(record: CallRecord) -> dict:
@@ -183,7 +186,9 @@ def call_row(record: CallRecord) -> dict:
     row = {name: record.meta.get(name) for name in ROW_META_FIELDS}
     row.update({"responseCode": record.status, "outcome": record.outcome, "seconds": record.seconds})
     row.update(_reply_fields(record))
-    row.update((record.response.usage if record.response else Usage()).to_dict())
+    usage = (record.response.usage if record.response else Usage()).to_dict()
+    row["estimatedFields"] = " ".join(usage.pop("estimated", []))
+    row.update(usage)
     return row
 
 

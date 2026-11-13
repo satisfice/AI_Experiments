@@ -42,10 +42,11 @@ UPDATE = os.environ.get("UPDATE_SNAPSHOTS") == "1"
 # when a function moves to another module.
 PATCH_GENERATE = "experiment.generate"
 PATCH_TIMESTAMP = "experiment.get_first_iteration_timestamp"
-PATCH_ACCESS = "experiment.check_model_access_times"
-PATCH_OLLAMA_START = "experiment.ensure_ollama_running"
+PATCH_ACCESS = "model_checks.check_model_access_times"
+PATCH_OLLAMA_START = "model_checks.ensure_ollama_running"
 PATCH_REINIT = "experiment.reinitialize_ollama_model"
 PATCH_CALL_LOG = "experiment.ensure_call_log"   # MongoDB check; the fake generate records nothing
+PATCH_LOCAL_CHECK = "model_checks.check_local_models"  # asks Ollama about each local model
 
 OLLAMA_MODEL = "llama318b"   # ollama provider, supports temperature
 CLOUD_MODEL = "haiku"        # anthropic provider, no temperature support
@@ -131,7 +132,8 @@ class ExperimentCharacterizationTest(unittest.TestCase):
                 mock.patch(PATCH_ACCESS, side_effect=access_times), \
                 mock.patch(PATCH_OLLAMA_START, return_value=True), \
                 mock.patch(PATCH_REINIT, return_value=True), \
-                mock.patch(PATCH_CALL_LOG, return_value=None):
+                mock.patch(PATCH_CALL_LOG, return_value=None), \
+                mock.patch(PATCH_LOCAL_CHECK, return_value=None):
             result = CliRunner().invoke(experiment.main, args, input=user_input, catch_exceptions=False)
         return f"exit={result.exit_code}\n{result.output}"
 

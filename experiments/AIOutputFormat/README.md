@@ -17,12 +17,13 @@ A system for running prompts through LLMs in batch mode and generating outputs i
 
 ### Models
 
-Edit `models.json` to add or modify model shortcuts. An optional top-level `settings` section holds run-wide settings; every other top-level key is a provider, with a `supports_temperature` flag and a `models` map of shortcut to model details:
+Edit `models.json` to add or modify model shortcuts. Every per-model fact comes from this file, including which provider a model belongs to: the section it is listed under (`ollama`, `openai`, `anthropic`), never its name. Since 2026-11-13 a model must be listed to be run; before then the provider was guessed from the name (`gpt-` meant OpenAI, `claude-` Anthropic, anything else Ollama), which would have sent the local `gpt-oss:20b` to OpenAI. An optional top-level `settings` section holds run-wide settings; every other top-level key is a provider, with a `supports_temperature` flag and a `models` map of shortcut to model details:
 
 ```json
 {
   "settings": {
-    "max_output_tokens": 8192
+    "max_output_tokens": 25000,
+    "local_time_limit_seconds": 60
   },
   "anthropic": {
     "supports_temperature": false,
@@ -41,18 +42,53 @@ Edit `models.json` to add or modify model shortcuts. An optional top-level `sett
   "ollama": {
     "supports_temperature": true,
     "models": {
-      "llama318b": { "name": "llama3.1:8b", "color": "#C8A2C8", "timeout_seconds": 300 },
-      "gemma": { "name": "gemma3:12b", "color": "#DA70D6" }
+      "llama318b": { "name": "llama3.1:8b", "color": "#C8A2C8", "timeout_seconds": 300,
+                     "num_ctx": 8192, "max_output_tokens": 6144 },
+      "qwen38b": { "name": "qwen3:8b", "color": "#FFFF00", "num_ctx": 8192, "max_output_tokens": 6144,
+                   "think": true },
+      "gptoss20b": { "name": "gpt-oss:20b", "color": "#4682B4", "num_ctx": 8192, "max_output_tokens": 6144,
+                     "think": "medium" }
     }
   }
 }
 ```
 
-`settings.max_output_tokens` (default 8192) caps the output of every model, so all providers run under the same limit: it is sent as Ollama `options.num_predict`, OpenAI `max_completion_tokens` and Anthropic `max_tokens`, and recorded as `maxOutputTokens` in the call log with each call. Thinking/reasoning tokens count against it on every provider (Claude 5.5, `deepseek-r1`, `qwen3`, OpenAI reasoning models), so a low cap can leave a thinking model with little or no answer text. A reply that hits the cap is saved and marked incomplete (`incompleteReason` `length` for Ollama and OpenAI, `max_tokens` for Anthropic). Token counts differ between tokenizers, so the same cap is roughly, not exactly, the same length of text on different models.
+**Output-token cap.** `settings.max_output_tokens` (default 25,000) caps every model's output unless the model sets its own `max_output_tokens`. It is sent as Ollama `options.num_predict`, OpenAI `max_completion_tokens` and Anthropic `max_tokens`, and recorded as `maxOutputTokens` in the call log with each call.
+- **Why 25,000:** it is OpenAI's recommendation for reasoning models ("reserving at least 25,000 tokens for reasoning and outputs"). It also falls inside Anthropic's range: about 16,000 for non-streaming requests and about 64,000 for streaming ones.
+- **History:** the cap was 8,192 from 2026-11-06 to 2026-11-12, and a fixed 16,000 for Claude before that.
+- **Lower model maximums:** a model whose own maximum is lower sets `max_output_tokens`, for example `gpt4omini` at 16,384.
+- **Thinking counts:** reasoning tokens count against the cap on every provider.
+- **Hitting the cap:** the reply is saved and marked incomplete (`incompleteReason` `length` for Ollama and OpenAI, `max_tokens` for Anthropic).
+- **Not exactly equal:** token counts differ between tokenizers, so the same cap is roughly, not exactly, the same length of text on different models.
+
+**Local models (Ollama).** These run on this machine's GPU, so their settings are adapted to it rather than copied from the cloud models.
+- **Time limit.** A local reply is streamed, and cut off once it has run for `settings.local_time_limit_seconds` (default 60; per model `time_limit_seconds`).
+  - The clock starts at the first streamed chunk, so loading the model does not count.
+  - A reply cut off this way is saved with what arrived, marked incomplete with `incompleteReason` `time-limit`, and not retried.
+  - Such a reply has no final token counts from Ollama, so `outputTokens` is the number of streamed chunks (about one token each) and is listed in `usage.estimated`.
+- **Context window (`num_ctx`).** This is the whole working window: prompt, thinking and answer.
+  - Without it, Ollama loads every model with a 4,096-token window, far below the output cap. Runs before 2026-11-13 had that limit.
+  - Ollama reserves memory for the whole window when it loads the model, and anything that does not fit in GPU memory runs on the CPU at a fraction of the speed.
+  - On this machine's 8 GB RTX A2000, qwen3:8b fits entirely at 8,192 (6.2 GB), but only 66% fits at 28,672 (9.7 GB). There it slowed to about 16 tokens a second and hit the time limit; at 8,192 it ran at about 30.
+  - The local models are therefore set to `num_ctx` 8,192 with `max_output_tokens` 6,144. An 8B model cannot produce that many tokens in 60 seconds, so the time limit, not the cap, is what ends long local replies.
+  - gpt-oss:20b does not fit in 8 GB at any context size (45% on the GPU even at 4,096), so it always runs partly on the CPU. Its time-limited results reflect this machine as much as the model.
+  - Without `num_ctx`, a model gets its output cap plus 2,048.
+- **Thinking (`think`).** Sent as Ollama's `think` parameter: `true`/`false`, or `"low"`/`"medium"`/`"high"` for gpt-oss, which cannot turn thinking off.
+  - Thinking is on for every model that can think.
+  - Ollama returns the reasoning in a separate `thinking` field, so the output file holds only the answer, and the thinking text stays in the call log.
+  - Ollama counts thinking inside its output count, so `reasoningTokens` is estimated as the output count times the thinking text's share of all generated characters. It is listed in `usage.estimated`.
+- **Checked before the run.** Each selected local model must be installed; its `num_ctx` must hold its output cap and fit the model's maximum context; and `think` must be set if and only if the model can think. These are checked against Ollama's own description of the model (`/api/show`) before any model is called. Any problem stops the run with a message naming the model and the setting.
 
 Ollama requests are also sent with `"shift": false`: when a model's context window fills, it stops (marked incomplete, `length`) instead of discarding the oldest tokens, prompt first, and generating on. Without this, a model stuck repeating itself (seen with `llama3.1:8b` at temperature 0.1) never stops and each attempt runs to the request timeout.
 
-Per-model keys: `name` (the provider's model ID), `color` (report color), optional `timeout_seconds` (request timeout, default 600; since 2026-11-12 it applies to OpenAI and Anthropic too, which used their SDKs' own timeouts before), and optional `retired` (`true` when the provider no longer serves the model: it is no longer offered for runs, but its entry stays so reports of existing results keep its color and temperature support), and optional `effort` (Claude only: thinking effort `low`/`medium`/`high`/`xhigh`/`max`, sent as `output_config.effort` and recorded in the call log with each call). Set `effort` only on models that accept it (Claude 4.6 and later); Claude Haiku 4.5 rejects it.
+**Per-model keys:**
+- `name`: the provider's model ID.
+- `color`: report color.
+- `timeout_seconds` (optional): request timeout, default 600. Since 2026-11-12 it applies to OpenAI and Anthropic too, which used their SDKs' own timeouts before. For a streamed local reply, it limits the wait between chunks, including model loading.
+- `max_output_tokens` (optional): this model's output cap, overriding the shared one.
+- `retired` (optional): `true` when the provider no longer serves the model. It is no longer offered for runs, but its entry stays so reports of existing results keep its color and temperature support.
+- `effort` (optional, Claude only): thinking effort `low`/`medium`/`high`/`xhigh`/`max`, sent as `output_config.effort` and recorded in the call log with each call. Set it only on models that accept it (Claude 4.6 and later); Claude Haiku 4.5 rejects it.
+- `num_ctx`, `think`, `time_limit_seconds` (optional, Ollama only): see "Local models" above.
 
 Configured OpenAI models: `gpt41mini` (`gpt-4.1-mini-2025-04-14`) and `gpt4omini` (`gpt-4o-mini-2024-07-18`), pinned to dated snapshots so runs stay reproducible. `gpt35turbo` (`gpt-3.5-turbo`) and `gpt41nano` (`gpt-4.1-nano-2025-04-14`) are marked `retired`: OpenAI returns 404 "deprecated" for both as of 2026-11-06.
 
@@ -115,10 +151,10 @@ Since 2026-11-12 OpenAI and Anthropic are called over HTTP (Chat Completions and
 
 Every model call is sent through `logged_requests.py` (a local copy of `c:/code/logged_requests`; see its header for the changes) and stored as one document in the MongoDB collection `HTTP_logging.AIOutputFormat`. The settings are at the top of `call_log.py`: `MONGO_URI` (`mongodb://localhost:27017/`), `CALL_LOG_COLLECTION` and `MONGO_SERVICE`. VCR caching is off, so every call goes to the live service. The document holds:
 
-- `metadata.meta`: what the call was for: `testRoutine` (`AIOutputFormat`), `purpose` (`trial` or `access-check`), `testRunId` (the run manifest id, e.g. `20261112160059`), `testId` (the manifest item id), `outputFile` (the output file's name without extension), `experiment`, `prompt`, `format`, `formatHardness`, `iteration`, `attempt` (1-4; timeouts are retried), `httpTry` (1-3; transient HTTP errors are retried), `provider`, `model` (as asked for), `temperature`, `effort`, `maxOutputTokens`, `sentAt` (local send time with UTC offset)
+- `metadata.meta`: what the call was for: `testRoutine` (`AIOutputFormat`), `purpose` (`trial` or `access-check`), `testRunId` (the run manifest id, e.g. `20261112160059`), `testId` (the manifest item id), `outputFile` (the output file's name without extension), `experiment`, `prompt`, `format`, `formatHardness`, `iteration`, `attempt` (1-4; timeouts are retried), `httpTry` (1-3; transient HTTP errors are retried), `provider`, `model` (as asked for), `temperature`, `effort`, `maxOutputTokens`, for local models also `numCtx`, `think` and `timeLimitSeconds`, and `sentAt` (local send time with UTC offset)
 - `metadata.kwargs`: the request as sent (prompt and settings). API keys and other credential headers are stored as `[REDACTED]`.
 - `metadata.response_code`, `metadata.duration` (`"4.78 seconds"`), `metadata.start_time`, `metadata.response_object` (the whole HTTP response, jsonpickled; credentials redacted)
-- `content`: the provider's JSON reply, unchanged: the text, stop reason, model that answered, request id, service tier and usage figures
+- `content`: the provider's JSON reply, unchanged: the text, stop reason, model that answered, request id, service tier and usage figures. A local reply is streamed; its content is the stream assembled into one reply: Ollama's final event (counts and timings) with the full `response` and `thinking` text and `streamedChunks`, or, when it was cut off at the time limit, `done_reason` `time-limit` without final counts.
 
 A request that gets no HTTP response (timeout, connection failure) is stored in the same shape with `response_code` and `content` null, `metadata.outcome` `timeout` or `connection-error`, and how long it ran as `duration`.
 
@@ -596,7 +632,7 @@ python token_report.py --group-by model,prompt --include-checks
 | `--no-csv` | off | Print the totals only |
 | `-h`, `--help` | | Show help |
 
-Table columns: the group fields, `trials` (distinct output files), `calls` (HTTP requests), `failed` (calls without a successful reply: timeouts, connection failures, HTTP errors), `input`, `cached`, `cacheWrite`, `output`, `reasoning`, and `output/trial` (mean output tokens per trial). CSV columns: `sentAt`, `testRunId`, `outputFile`, `purpose`, `provider`, `model`, `experiment`, `prompt`, `format`, `formatHardness`, `temperature`, `effort`, `maxOutputTokens`, `attempt`, `httpTry`, `servedModel`, `requestId`, `serviceTier`, `responseCode`, `outcome`, `seconds`, `responseComplete`, `incompleteReason`, `inputTokens`, `outputTokens`, `reasoningTokens`, `cachedInputTokens`, `cacheWriteTokens`, `totalTokens`. An unreported value is an empty cell.
+Table columns: the group fields, `trials` (distinct output files), `calls` (HTTP requests), `failed` (calls without a successful reply: timeouts, connection failures, HTTP errors), `input`, `cached`, `cacheWrite`, `output`, `reasoning`, and `output/trial` (mean output tokens per trial). CSV columns: `sentAt`, `testRunId`, `outputFile`, `purpose`, `provider`, `model`, `experiment`, `prompt`, `format`, `formatHardness`, `temperature`, `effort`, `think`, `numCtx`, `timeLimitSeconds`, `maxOutputTokens`, `attempt`, `httpTry`, `servedModel`, `requestId`, `serviceTier`, `responseCode`, `outcome`, `seconds`, `responseComplete`, `incompleteReason`, `inputTokens`, `outputTokens`, `reasoningTokens`, `cachedInputTokens`, `cacheWriteTokens`, `totalTokens`, `estimatedFields` (token columns that are estimates, e.g. `reasoningTokens` for local thinking models). An unreported value is an empty cell.
 
 ## Output Files
 
@@ -633,7 +669,8 @@ Since 2026-11-12 an output file is only the response text. Everything else about
 | `servedModel` | The model the provider says answered (the reply's `model` field), which can differ from `model`, the name asked for (new 2026-11-12) |
 | `maxOutputTokens` | The output-token cap sent |
 | `effort` | The thinking effort sent (Claude models with `effort` in models.json only) |
-| `usage` | Tokens for the trial, normalized across providers and summed over every call that got a reply: `inputTokens` (the whole prompt, cached or not), `outputTokens` (everything generated, reasoning included; what is billed), `reasoningTokens` (the reasoning part, where reported), `cachedInputTokens` (the part of the prompt read from a cache), `cacheWriteTokens` (the part written to a cache; Anthropic only), `totalTokens`, and `outputChars` (length of the saved text) |
+| `think`, `numCtx`, `timeLimitSeconds` | For local models: the thinking setting, context window and time limit sent (see "Local models" under Configuration) |
+| `usage` | Tokens for the trial, normalized across providers and summed over every call that got a reply: `inputTokens` (the whole prompt, cached or not), `outputTokens` (everything generated, reasoning included; what is billed), `reasoningTokens` (the reasoning part, where reported), `cachedInputTokens` (the part of the prompt read from a cache), `cacheWriteTokens` (the part written to a cache; Anthropic only), `totalTokens`, `outputChars` (length of the saved text), and `estimated` (the fields that are estimates rather than counts, present only when there are any: `reasoningTokens` for local thinking models, `outputTokens` for a local reply cut off at the time limit) |
 | `timing` | `startedAt` (first send) and `finishedAt` (end of the last call), local time with UTC offset; `wallSeconds` between them (retries and the waits between them included); `attemptCount`; `httpCalls` (HTTP requests, transient-error retries included); and the provider's server-side timings for the final reply: `serverSeconds`, `loadSeconds` (model load), `promptEvalSeconds`, `evalSeconds` |
 
 Usage is normalized when it is read, from the provider's unchanged reply, so a change to the normalization applies to all past calls. Fields a provider does not report are `null`:
@@ -706,7 +743,7 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 
 `tests/test_markdown_style.py` checks markdown style detection (single-kind, mixed and code-fenced responses). `tests/test_item_cleanup.py` also checks the item counts recorded by `Lowercase`, the markdown rules and the stray-tag/blockquote rules.
 
-`tests/test_call_log.py` checks the call log without network or MongoDB: credentials are redacted in what `logged_requests.py` stores (and the request sent keeps them), a failed insert hands back the response, replies from each provider are parsed (text, completion, usage, served model), 429/5xx are retried and 400 is not, a trial's metadata is worked out from its records (a timeout then a reply), and `token_report.py` totals and filters. `tests/test_experiment.py` also checks that each call carries its trial's call-log metadata, that `experiment.py` calls no model when MongoDB is unavailable, and that a call-log failure mid-run stops the run and saves the unrecorded reply.
+`tests/test_call_log.py` checks the call log without network or MongoDB: credentials are redacted in what `logged_requests.py` stores (and the request sent keeps them), a failed insert hands back the response, replies from each provider are parsed (text, completion, usage, served model), 429/5xx are retried and 400 is not, a trial's metadata is worked out from its records (a timeout then a reply), and `token_report.py` totals and filters. Its local-model tests check that the provider comes from models.json (gpt-oss:20b goes to Ollama), that a streamed reply is assembled and cut off at the time limit (saved as incomplete, with output tokens estimated), that reasoning tokens are estimated from the thinking text, that `num_ctx` and `think` are sent, and the settings check against Ollama's model description. `tests/test_experiment.py` also checks that each call carries its trial's call-log metadata, that `experiment.py` calls no model when MongoDB is unavailable, and that a call-log failure mid-run stops the run and saves the unrecorded reply.
 
 `tests/test_html_tables.py` checks that HTML tables give one item per cell (header cells included, bold inside cells, lists still taking priority) and that `_unique_items.txt` escapes line breaks inside items.
 
@@ -729,7 +766,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 - `generate_report.py`: Generates interactive HTML reports using Plotly with dual-column comparison mode
 - `color_picker.py`: Interactive terminal tool for assigning and randomizing model colors in `models.json`
 - `ollama_service.py`: Detects whether the local Ollama server is up and starts `ollama serve` (detached) if not
-- `providers.py`: Providers for Ollama, OpenAI and Anthropic, all called over HTTP through the call log (with retries for transient HTTP errors); each call returns a `ModelResponse` with token usage normalized across providers, the raw provider figures and the model that answered. The reply parsers are also used to read the call log back
+- `providers.py`: Providers for Ollama, OpenAI and Anthropic, all called over HTTP through the call log (with retries for transient HTTP errors); each call returns a `ModelResponse` with token usage normalized across providers, the raw provider figures and the model that answered. Ollama replies are streamed and cut off at the time limit; `num_ctx` and `think` come from models.json. The reply parsers are also used to read the call log back
+- `model_checks.py`: Checks before a run: starts Ollama if needed, checks local models' settings against Ollama, and the access check of each model
 - `call_log.py`: The call log: sends each model request through `logged_requests`, records requests that got no response, checks that MongoDB is up (starting its service if needed) and raises `CallLogUnavailable` when it is not
 - `call_records.py`: Reads the call log back: per-trial fields for `summarize.py` (completion, served model, usage, timing) and per-call rows for `token_report.py`
 - `logged_requests.py`: Local copy of `c:/code/logged_requests` (requests wrapper that logs to MongoDB), changed to redact credentials and to hand back a response whose record could not be written

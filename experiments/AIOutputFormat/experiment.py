@@ -12,7 +12,6 @@ log (runs/) in run_manifest.py.
 import json
 import logging
 import sys
-import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -24,8 +23,8 @@ from call_log import TEST_ROUTINE, CallLogUnavailable, ensure_call_log
 from config import (VALID_FORMATS, get_available_models, get_format_instruction,
                     get_model_timeout, model_supports_temperature, parse_temperature,
                     resolve_model_name)
-from ollama_service import ensure_ollama_running
-from providers import CallOptions, ModelResponse, generate, get_provider, invoke_ollama, reinitialize_ollama_model
+from model_checks import check_models_available
+from providers import CallOptions, ModelResponse, generate, get_provider, reinitialize_ollama_model
 from utils import format_error
 from experiment_files import (OutputKey, RunSettings, find_completed_iterations, generate_filename,
                               get_first_iteration_timestamp, hardness_code_for, hardness_for_code, iter_series,
@@ -34,7 +33,7 @@ from experiment_files import (OutputKey, RunSettings, find_completed_iterations,
                               temperature_tag)
 from run_manifest import RUNS_DIR, ProgressLog, build_items, item_id, new_run_id, write_manifest
 from experiment_prompts import (ask_hardness, ask_iterations, ask_models, ask_temperatures, confirm_or_assume,
-                                nothing_specified, present_model_access_report, previous_value,
+                                nothing_specified, previous_value,
                                 prompt_for_format, prompt_for_multiple, require, show_previous_config,
                                 validate_model)
 
@@ -63,68 +62,6 @@ class RunContext:
     format_instructions: Dict[Tuple[str, str], str] = field(default_factory=dict)  # cache: (format, hardness) -> instruction
     progress: Optional[ProgressLog] = None  # runs/<run id>.progress.log; None when not recording
     run_id: Optional[str] = None            # manifest run id; testRunId in the call log
-
-
-def check_model_access_times(models_to_check: List[str]) -> Dict[str, Optional[float]]:
-    """
-    Test access time for each model.
-
-    Args:
-        models_to_check: List of model shortcuts or names to test
-
-    Returns:
-        Dict mapping model names to access time in seconds (or None if failed)
-    """
-    access_times = {}
-
-    for model in models_to_check:
-        # Resolve shortcut to full name
-        actual_model = resolve_model_name(model)
-
-        try:
-            click.echo(f"  Testing {model:<20}...", nl=False)
-            sys.stderr.flush()
-
-            # Time the provider creation
-            start = time.time()
-            provider = get_provider(actual_model)
-
-            # Quick test invoke to ensure it's responsive (with 10 second timeout); recorded in
-            # the call log as an access check, not a trial
-            generate(actual_model, "test", provider=provider,
-                     options=CallOptions(timeout=10, log_meta={"testRoutine": TEST_ROUTINE, "purpose": "access-check"}))
-            elapsed = time.time() - start
-
-            access_times[model] = elapsed
-            click.echo(f" OK ({elapsed:.2f}s)")
-
-        except TimeoutError:
-            access_times[model] = None
-            click.echo(" TIMEOUT (>10s)")
-        except Exception as e:
-            access_times[model] = None
-            click.echo(f" ERROR: {type(e).__name__}")
-            logger.debug(f"Error testing {model}: {e}")
-
-    return access_times
-
-
-def start_ollama_if_needed(models: List[str], allowed: bool) -> None:
-    """If any selected model runs on Ollama, make sure the Ollama server is up.
-
-    Starts `ollama serve` in the background when it isn't running (see
-    ollama_service.py) unless allowed is False (--no-start-ollama). Failure is
-    reported but not fatal: the access check that follows flags those models.
-    """
-    ollama_models = [m for m in models if get_provider(resolve_model_name(m)) is invoke_ollama]
-    if not ollama_models:
-        return
-    if not allowed:
-        click.echo(f"Ollama models selected ({', '.join(ollama_models)}); not auto-starting Ollama [--no-start-ollama]")
-        return
-    click.echo(f"Ollama models selected ({', '.join(ollama_models)}); checking the Ollama server...")
-    ensure_ollama_running(echo=click.echo)
-    click.echo()
 
 
 def get_model_help():
@@ -390,24 +327,6 @@ def process_format(job: FormatJob, run: RunContext) -> FormatResult:
 # Gathering parameters (command line first, interactive prompts for the rest)
 # ---------------------------------------------------------------------------
 
-def check_models_available(settings: RunSettings) -> None:
-    """Start Ollama if needed, test each model, and stop if the user declines to continue."""
-    click.echo("\n" + "=" * 70)
-    click.echo("SANITY CHECK: Testing selected model access times")
-    click.echo("=" * 70 + "\n")
-
-    start_ollama_if_needed(list(settings.models), allowed=settings.start_ollama)
-    access_times = check_model_access_times(list(settings.models))
-
-    if any(t is None for t in access_times.values()):
-        if not present_model_access_report(access_times, assume_yes=settings.assume_yes):
-            click.echo(format_error("experiment", "Experiment cancelled by user"), err=True)
-            sys.exit(0)
-    else:
-        click.echo("All selected models are available.\n")
-    click.echo()
-
-
 def fill_missing_settings(settings: RunSettings, previous_config: Optional[dict]) -> None:
     """Prompt for every parameter not given on the command line (in a fixed order)."""
     fill_models_and_formats(settings, previous_config)
@@ -418,7 +337,7 @@ def fill_models_and_formats(settings: RunSettings, previous_config: Optional[dic
     """Models (then the availability check), formats and format hardness."""
     if not settings.models:
         settings.models = ask_models(previous_config)
-    check_models_available(settings)
+    check_models_available(list(settings.models), settings.start_ollama, settings.assume_yes)
 
     if not settings.formats:
         settings.formats = prompt_for_format(previous_value=previous_value(previous_config, 'format_type'))
@@ -842,6 +761,15 @@ def run_batch(settings: RunSettings, resume_mode: bool) -> None:
     print_final_summary(batch.timed_out_models)
 
 
+def use_utf8_output() -> None:
+    """Write console output as UTF-8. On Windows, piped output (experiment_server.py, `| tail`)
+    otherwise uses cp1252, which cannot encode the access report's check marks or non-ASCII
+    model output, and the run crashed with UnicodeEncodeError."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def save_unlogged_response(error: CallLogUnavailable) -> Optional[Path]:
     """If a reply arrived but its call-log record could not be written, save the reply (status,
     body and the call metadata; no request headers) to runs/unlogged-<output stem>-<time>.json
@@ -901,6 +829,7 @@ def main(**options):
     Generate LLM outputs with specified format(s), model(s), prompt(s), experiment(s), and temperature(s).
     Logs experiment details and any encoding translations required.
     """
+    use_utf8_output()
     settings = RunSettings(**options)
     try:
         ensure_call_log(echo=click.echo)  # no model is called unless its calls can be recorded

@@ -37,7 +37,12 @@ def sanitize_model_name(model_name: str) -> str:
 
 
 SETTINGS_KEY = "settings"         # models.json section for run-wide settings; every other top-level key is a provider
-DEFAULT_MAX_OUTPUT_TOKENS = 8192  # used when models.json has no settings.max_output_tokens
+# Used when models.json has no settings.max_output_tokens: OpenAI's recommendation for reasoning
+# models ("reserving at least 25,000 tokens for reasoning and outputs"), which is also within
+# Anthropic's recommended range (about 16,000 non-streaming to 64,000 streaming).
+DEFAULT_MAX_OUTPUT_TOKENS = 25000
+DEFAULT_LOCAL_TIME_LIMIT_SECONDS = 60   # settings.local_time_limit_seconds: when a local reply is cut off
+NUM_CTX_MARGIN = 2048                   # default num_ctx = output cap + this, for the prompt
 
 
 def load_models_file() -> dict:
@@ -52,14 +57,56 @@ def load_models_config() -> dict:
     return {key: value for key, value in load_models_file().items() if key != SETTINGS_KEY}
 
 
-def get_max_output_tokens() -> int:
+def _settings() -> dict:
+    return load_models_file().get(SETTINGS_KEY, {})
+
+
+def get_max_output_tokens(model_identifier: Optional[str] = None) -> int:
     """
-    Output-token cap sent to every model: settings.max_output_tokens in models.json.
+    Output-token cap for a model: its own "max_output_tokens" in models.json (for a model
+    whose maximum is below the shared cap, e.g. gpt-4o-mini's 16,384), else the shared
+    settings.max_output_tokens (default DEFAULT_MAX_OUTPUT_TOKENS).
 
     Sent as Ollama options.num_predict, OpenAI max_completion_tokens and Anthropic
     max_tokens. Thinking/reasoning tokens count against it on every provider.
     """
-    return load_models_file().get(SETTINGS_KEY, {}).get('max_output_tokens', DEFAULT_MAX_OUTPUT_TOKENS)
+    shared = _settings().get('max_output_tokens', DEFAULT_MAX_OUTPUT_TOKENS)
+    if model_identifier is None:
+        return shared
+    return (find_model_entry(model_identifier) or {}).get('max_output_tokens', shared)
+
+
+def get_local_time_limit(model_identifier: str) -> int:
+    """Seconds of generation after which a local (Ollama) reply is cut off and saved as
+    incomplete ("time-limit"): the model's "time_limit_seconds", else
+    settings.local_time_limit_seconds (default 60). Model loading does not count."""
+    shared = _settings().get('local_time_limit_seconds', DEFAULT_LOCAL_TIME_LIMIT_SECONDS)
+    return (find_model_entry(model_identifier) or {}).get('time_limit_seconds', shared)
+
+
+def get_model_num_ctx(model_identifier: str) -> int:
+    """Context window (prompt + thinking + answer) to load a local model with: its "num_ctx"
+    in models.json, else its output cap + NUM_CTX_MARGIN. Ollama's own default (4,096) is
+    far below the output cap, so it is always sent."""
+    entry = find_model_entry(model_identifier) or {}
+    return entry.get('num_ctx', get_max_output_tokens(model_identifier) + NUM_CTX_MARGIN)
+
+
+def get_model_think(model_identifier: str):
+    """Thinking setting sent to a local model: its "think" in models.json (true/false, or
+    "low"/"medium"/"high" for models such as gpt-oss), or None to send none."""
+    return (find_model_entry(model_identifier) or {}).get('think')
+
+
+def get_model_provider(model_identifier: str) -> Optional[str]:
+    """The models.json provider section ("ollama", "openai", "anthropic") a model is listed
+    under (any identifier form), or None if it is not configured."""
+    for provider, provider_config in load_models_config().items():
+        for shortcut, model_entry in provider_config.get('models', {}).items():
+            full_name = model_entry.get('name', '') if isinstance(model_entry, dict) else model_entry
+            if _entry_matches(model_identifier, shortcut, full_name):
+                return provider
+    return None
 
 
 def resolve_model_name(model_shortcut: str) -> str:
@@ -208,27 +255,10 @@ def model_supports_temperature(model_name: str) -> bool:
     Determine if a model supports temperature parameter.
     Reads from models.json provider configuration.
     """
-    config = load_models_config()
-
-    # Search all providers for the model and check temperature support.
-    # Accept shortcut, full name, or sanitized filename name (punctuation stripped).
-    for provider, provider_config in config.items():
-        if 'models' in provider_config:
-            for shortcut, model_entry in provider_config['models'].items():
-                if isinstance(model_entry, dict):
-                    full_name = model_entry.get('name', shortcut)
-                    if (model_name == shortcut
-                            or model_name == full_name
-                            or model_name == sanitize_model_name(full_name)):
-                        return provider_config.get('supports_temperature', True)
-                else:
-                    if (model_name == shortcut
-                            or model_name == model_entry
-                            or model_name == sanitize_model_name(model_entry)):
-                        return provider_config.get('supports_temperature', True)
-
-    # Default to True if provider not found (assume supports temperature)
-    return True
+    provider = get_model_provider(model_name)  # shortcut, full name or sanitized filename name
+    if provider is None:
+        return True  # not configured: assume it takes a temperature (as before)
+    return load_models_config()[provider].get('supports_temperature', True)
 
 
 def parse_temperature(temp_str: str) -> tuple:
