@@ -665,3 +665,12 @@ CLAUDE: Step 1 done.
 - Moved the clone (origin github.com/satisfice/logged_requests, at e8a7a2c, no uncommitted changes) from experiments/AIOutputFormat/logged_requests to C:/Users/Michael/Documents/dev/logged_requests.
 - Removed the local .git/info/exclude entry for the old folder and reverted the JetBrains mapping it had added to .idea/vcs.xml.
 - AIOutputFormat still uses its local logged_requests.py until step 4. Tests: 104 pass.
+
+USER: (added C:/Users/Michael/Documents/dev/logged_requests as a working directory) 1
+
+CLAUDE: Step 2 done locally (fork not yet created: gh is not on the shell's path, and creating the fork needs the user's go-ahead).
+- Branch stream-redact-unlogged in C:/Users/Michael/Documents/dev/logged_requests, commit 80c5373:
+  logged_stream; filtered headers also redacted inside the pickled response_object (upstream's README noted the leak);
+  strict=True attaches unlogged_response to the MongoDB exception; _Call dataclass replaces the 9-argument _build_metadata.
+- tests/test_logged_requests.py: 12 tests, no network or MongoDB. README_logged_requests.md updated.
+- CodeScene: 9.3 -> 9.68 (remaining finding: the existing 10-argument constructor, left as is); safeguard passed.
