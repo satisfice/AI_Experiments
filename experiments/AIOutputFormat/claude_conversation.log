@@ -674,3 +674,7 @@ CLAUDE: Step 2 done locally (fork not yet created: gh is not on the shell's path
   strict=True attaches unlogged_response to the MongoDB exception; _Call dataclass replaces the 9-argument _build_metadata.
 - tests/test_logged_requests.py: 12 tests, no network or MongoDB. README_logged_requests.md updated.
 - CodeScene: 9.3 -> 9.68 (remaining finding: the existing 10-argument constructor, left as is); safeguard passed.
+
+USER: Fork created under own account: https://github.com/MichaelBolton/logged_requests.git (private; visible to James Bach's collaborators, which is fine).
+
+CLAUDE: Clone remotes: origin = the fork, upstream = satisfice/logged_requests (fetch only; push URL disabled). master tracks origin/master; branch stream-redact-unlogged pushed to the fork. No pull request opened.
