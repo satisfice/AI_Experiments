@@ -658,3 +658,10 @@ CLAUDE: Fourth group (#11) done.
 - parse_temperature rewritten without the catch-all that re-labelled the "contains spaces" message.
 - Ollama cached prompt tokens were already captured in the first group.
 - Tests: 104 pass.
+
+USER: Newer logged_requests should be used, in its own repository beside AI_Experiments; remove the older copy from this repo. Decisions: keep changes in a fork, then offer them to James Bach as a pull request (ask him then about pyproject.toml); the moved clone is the real copy (no c:/code/logged_requests on this machine). Start with step 1.
+
+CLAUDE: Step 1 done.
+- Moved the clone (origin github.com/satisfice/logged_requests, at e8a7a2c, no uncommitted changes) from experiments/AIOutputFormat/logged_requests to C:/Users/Michael/Documents/dev/logged_requests.
+- Removed the local .git/info/exclude entry for the old folder and reverted the JetBrains mapping it had added to .idea/vcs.xml.
+- AIOutputFormat still uses its local logged_requests.py until step 4. Tests: 104 pass.
