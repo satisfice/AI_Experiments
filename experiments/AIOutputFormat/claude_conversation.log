@@ -678,3 +678,16 @@ CLAUDE: Step 2 done locally (fork not yet created: gh is not on the shell's path
 USER: Fork created under own account: https://github.com/MichaelBolton/logged_requests.git (private; visible to James Bach's collaborators, which is fine).
 
 CLAUDE: Clone remotes: origin = the fork, upstream = satisfice/logged_requests (fetch only; push URL disabled). master tracks origin/master; branch stream-redact-unlogged pushed to the fork. No pull request opened.
+
+USER: Option A for installing logged_requests (pyproject.toml on the fork, editable install).
+
+CLAUDE: Steps 3 and 4 done.
+- logged_requests fork: pyproject.toml (logged_requests module only) on master (924e0f9), outside the pull-request branch.
+  Branch aioutputformat = master + stream-redact-unlogged (9d3c641), checked out in the clone; all three branches pushed.
+- AI_Experiments/.venv: editable install of ../logged_requests; requirements.txt lists "-e ../logged_requests" (vcrpy and jsonpickle now come with it).
+- AIOutputFormat: local logged_requests.py removed. call_log.new_requests_logger sets strict=True and mongo_timeout_ms;
+  call_log.logged_requests_version (folder, commit, branch, uncommitted changes) goes into every model's run conditions.
+  tests/test_call_log.py redaction tests now use the call log's own logger set-up; 2 tests for the version record. Tests: 106 pass.
+- README: installation of the clone, run-condition field loggedRequests, file list.
+- Live check libcheck (run 20261114212355; haiku55 and llama318b, json, 1 iteration): both trials saved; no API key value in any MongoDB
+  document; the Claude trial's response_object shows [REDACTED]; run conditions record commit 9d3c641 (aioutputformat, unmodified). Kept.

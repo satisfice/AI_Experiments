@@ -9,7 +9,15 @@ A system for running prompts through LLMs in batch mode and generating outputs i
    ```bash
    .venv/Scripts/python -m pip install -r requirements.txt
    ```
-   `requirements.txt` is the single list of dependencies. `flask` is needed only for the web front-ends (`experiment_server.py`, `summarize_server.py`). `requests`, `pymongo`, `vcrpy` and `jsonpickle` (added 2026-11-12) are needed by the call log.
+   `requirements.txt` is the single list of dependencies. `flask` is needed only for the web front-ends (`experiment_server.py`, `summarize_server.py`). `requests` and `pymongo` are needed by the call log.
+
+   The call log's `logged_requests` library comes from its own repository, cloned beside `AI_Experiments` (since 2026-11-14). `requirements.txt` installs it as an editable install of `../logged_requests`, so that clone must exist first:
+   ```bash
+   cd ..   # the folder that holds AI_Experiments
+   git clone https://github.com/MichaelBolton/logged_requests.git
+   cd logged_requests && git checkout aioutputformat
+   ```
+   The fork is private. Its `aioutputformat` branch is James Bach's `master` (`satisfice/logged_requests`) plus `pyproject.toml` and the changes AIOutputFormat needs (streaming, credentials redacted in the stored response, the response handed back when MongoDB cannot be written), which are offered to him as a pull request. With an editable install, AIOutputFormat uses whatever branch is checked out in the clone; each run records the clone's commit in its run conditions.
 3. Install and run MongoDB (tested with 7.0, as the Windows service `MongoDB` on `localhost:27017`). Every model call is recorded there; see "Call log" below. `experiment.py` will not run without it, and `summarize.py` and `token_report.py` read from it.
 4. For local models, install and run Ollama: https://ollama.ai
 
@@ -149,7 +157,7 @@ Since 2026-11-12 OpenAI and Anthropic are called over HTTP (Chat Completions and
 
 ### Call log (MongoDB)
 
-Every model call is sent through `logged_requests.py` (a local copy of `c:/code/logged_requests`; see its header for the changes) and stored as one document in the MongoDB collection `HTTP_logging.AIOutputFormat`. The settings are at the top of `call_log.py`: `MONGO_URI` (`mongodb://localhost:27017/`), `CALL_LOG_COLLECTION` and `MONGO_SERVICE`. VCR caching is off, so every call goes to the live service. The document holds:
+Every model call is sent through the `logged_requests` library (installed from its own repository; see Installation) and stored as one document in the MongoDB collection `HTTP_logging.AIOutputFormat`. The settings are at the top of `call_log.py`: `MONGO_URI` (`mongodb://localhost:27017/`), `CALL_LOG_COLLECTION` and `MONGO_SERVICE`. VCR caching is off, so every call goes to the live service. The document holds:
 
 - `metadata.meta`: what the call was for: `testRoutine` (`AIOutputFormat`), `purpose` (`trial` or `access-check`), `testRunId` (the run manifest id, e.g. `20261112160059`), `testId` (the manifest item id), `outputFile` (the output file's name without extension), `experiment`, `prompt`, `format`, `formatHardness`, `iteration`, `attempt` (1-4; timeouts are retried), `httpTry` (1-3; transient HTTP errors are retried), `provider`, `model` (as asked for), `temperature`, `effort`, `maxOutputTokens`, for local models also `numCtx`, `think` and `timeLimitSeconds`, and `sentAt` (local send time with UTC offset)
 - `metadata.kwargs`: the request as sent (prompt and settings). API keys and other credential headers are stored as `[REDACTED]`.
@@ -159,7 +167,7 @@ Every model call is sent through `logged_requests.py` (a local copy of `c:/code/
 A request that gets no HTTP response (timeout, connection failure) is stored in the same shape with `response_code` and `content` null, `metadata.outcome` `timeout` or `connection-error`, and how long it ran as `duration`.
 
 **Run conditions.** When a model's turn in a run starts, a document with `metadata.meta.purpose` `run-conditions` records what it runs under (written by `run_conditions.py`; `content` holds the conditions). `summarize.py` attaches it to that model's trials, and its main points go into the console output and the experiment log.
-- **Every model:** provider, whether it takes a temperature and which values were sent, output cap, effort, timeout.
+- **Every model:** provider, whether it takes a temperature and which values were sent, output cap, effort, timeout, and `loggedRequests`: which `logged_requests` code recorded the calls (`path`, and for a git clone `commit`, `branch` and `modified`, true when tracked files have uncommitted changes; since 2026-11-14).
 - **Local models, also:**
   - Ollama version.
   - The model's digest, which changes when a tag such as `:latest` is pulled again.
@@ -790,7 +798,7 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 
 `tests/test_markdown_style.py` checks markdown style detection (single-kind, mixed and code-fenced responses). `tests/test_item_cleanup.py` also checks the item counts recorded by `Lowercase`, the markdown rules and the stray-tag/blockquote rules.
 
-`tests/test_call_log.py` checks the call log without network or MongoDB: credentials are redacted in what `logged_requests.py` stores (and the request sent keeps them), a failed insert hands back the response, replies from each provider are parsed (text, completion, usage, served model), 429/5xx are retried and 400 is not, a trial's metadata is worked out from its records (a timeout then a reply), and `token_report.py` totals and filters. Its local-model tests check that the provider comes from models.json (gpt-oss:20b goes to Ollama), that a streamed reply is assembled and cut off at the time limit (saved as incomplete, with output tokens estimated), that reasoning tokens are estimated from the thinking text, that `num_ctx` and `think` are sent, and the settings check against Ollama's model description. `tests/test_experiment.py` also checks that each call carries its trial's call-log metadata, that `experiment.py` calls no model when MongoDB is unavailable, and that a call-log failure mid-run stops the run and saves the unrecorded reply.
+`tests/test_call_log.py` checks the call log without network or MongoDB: with the call log's `logged_requests` set-up, credentials are redacted in what is stored (and the request sent keeps them) and a failed insert raises with the response attached; the `logged_requests` commit is reported (`logged_requests`' own tests are in its repository); replies from each provider are parsed (text, completion, usage, served model), 429/5xx are retried and 400 is not, a trial's metadata is worked out from its records (a timeout then a reply), and `token_report.py` totals and filters. Its local-model tests check that the provider comes from models.json (gpt-oss:20b goes to Ollama), that a streamed reply is assembled and cut off at the time limit (saved as incomplete, with output tokens estimated), that reasoning tokens are estimated from the thinking text, that `num_ctx` and `think` are sent, and the settings check against Ollama's model description. `tests/test_experiment.py` also checks that each call carries its trial's call-log metadata, that `experiment.py` calls no model when MongoDB is unavailable, and that a call-log failure mid-run stops the run and saves the unrecorded reply.
 
 `tests/test_run_conditions.py` checks temperature parsing messages, that a frozen models.json ignores later edits, run conditions (a local model's digest, Modelfile defaults, GPU share and load time; the temperature line for sent, not accepted and model-default cases), the temperature fields summarize.py adds to trials, the set report's temperature note, and reading Modelfile parameters. `tests/test_experiment.py` also checks that a model answering 404 is skipped after one call while the other model runs.
 
@@ -818,9 +826,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 - `run_conditions.py`: Records each model's run conditions at the start of its turn (call log, console, experiment log) and preloads local models
 - `providers.py`: Providers for Ollama, OpenAI and Anthropic, all called over HTTP through the call log (with retries for transient HTTP errors); each call returns a `ModelResponse` with token usage normalized across providers, the raw provider figures and the model that answered. Ollama replies are streamed and cut off at the time limit; `num_ctx` and `think` come from models.json. The reply parsers are also used to read the call log back
 - `model_checks.py`: Checks before a run: starts Ollama if needed, checks local models' settings against Ollama, and the access check of each model
-- `call_log.py`: The call log: sends each model request through `logged_requests`, records requests that got no response, checks that MongoDB is up (starting its service if needed) and raises `CallLogUnavailable` when it is not
+- `call_log.py`: The call log: sends each model request through `logged_requests` (set up with `strict=True`, so a failed write stops the run), records requests that got no response, checks that MongoDB is up (starting its service if needed), raises `CallLogUnavailable` when it is not, and reports which `logged_requests` commit is in use
 - `call_records.py`: Reads the call log back: per-trial fields for `summarize.py` (completion, served model, usage, timing) and per-call rows for `token_report.py`
-- `logged_requests.py`: Local copy of `c:/code/logged_requests` (requests wrapper that logs to MongoDB), changed to redact credentials and to hand back a response whose record could not be written
 - `token_report.py`: Token totals and per-call CSV from the call log
 - `config.py`: Configuration loading from `models.json` and `formats.json`, shared utilities
 - `utils.py`: Shared utility functions (error formatting, stderr output)

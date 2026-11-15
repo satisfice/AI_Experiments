@@ -7,7 +7,8 @@ summarize.py can attach it to the model's trials, and its main points go into th
 experiment log (results/<timestamp>-<experiment>.log).
 
 Recorded for every model: provider, whether it takes a temperature and which were sent,
-output cap, effort, timeout. For a local (Ollama) model also: Ollama version, the model's
+output cap, effort, timeout, and which logged_requests code recorded the calls (folder,
+git commit, branch, uncommitted changes). For a local (Ollama) model also: Ollama version, the model's
 digest (changes when a tag such as :latest is pulled again), family, size, quantization,
 maximum context, capabilities, the Modelfile's built-in sampling defaults (temperature,
 top_k, top_p, ...; these apply whenever a value is not sent), the num_ctx, think and time
@@ -23,7 +24,7 @@ from typing import List, Optional
 
 import click
 
-from call_log import TEST_ROUTINE, now_iso, record_run_conditions
+from call_log import TEST_ROUTINE, logged_requests_version, now_iso, record_run_conditions
 from config import (get_local_time_limit, get_max_output_tokens, get_model_effort, get_model_num_ctx,
                     get_model_provider, get_model_think, get_model_timeout, parse_temperature)
 from ollama_service import (modelfile_parameters, ollama_digest, ollama_loaded, ollama_show, ollama_version,
@@ -78,7 +79,7 @@ def model_conditions(run_model: ModelInRun) -> dict:
                   "supportsTemperature": run_model.supports_temp,
                   "temperaturesSent": temperatures_sent(run_model.temperatures, run_model.supports_temp),
                   "maxOutputTokens": get_max_output_tokens(model), "effort": get_model_effort(model),
-                  "timeoutSeconds": get_model_timeout(model)}
+                  "timeoutSeconds": get_model_timeout(model), "loggedRequests": logged_requests_version()}
     if provider == "ollama":
         conditions.update(ollama_conditions(model))
     return conditions

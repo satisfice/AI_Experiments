@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """The call log: every model API call, recorded in MongoDB through logged_requests.
 
+logged_requests is installed into the virtual environment from its own repository (an
+editable install of a clone beside AI_Experiments; see README.md, "The call log").
+
 Each HTTP request to a model (Ollama, OpenAI, Anthropic) is sent with
 logged_requests.loggedRequests, which stores one document per request in the
 MongoDB collection HTTP_logging.<CALL_LOG_COLLECTION>:
@@ -23,16 +26,19 @@ outputs whose calls were not recorded.
 Reading the log back is in call_records.py.
 """
 
+import functools
 import subprocess
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable, Optional, Tuple
 
 import requests
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
+import logged_requests
 from logged_requests import loggedRequests
 
 MONGO_URI = "mongodb://localhost:27017/"
@@ -62,14 +68,45 @@ def _uri_with_timeout() -> str:
 _requests_logger: Optional[loggedRequests] = None
 
 
+def new_requests_logger() -> loggedRequests:
+    """A loggedRequests instance set up for the call log. VCR is off: every request goes to
+    the live service. strict=True: a failed MongoDB write raises (with the HTTP response
+    attached as unlogged_response) instead of only warning, so the run stops. Credential
+    headers are redacted by logged_requests' default filter_headers."""
+    return loggedRequests(logName=CALL_LOG_COLLECTION, vcrmode=False, caching=False, logResponse=True,
+                          mongo_uri=MONGO_URI, strict=True, mongo_timeout_ms=MONGO_TIMEOUT_MS)
+
+
 def requests_logger() -> loggedRequests:
-    """The shared loggedRequests instance (created on first use). VCR is off: every request
-    goes to the live service."""
+    """The shared call-log loggedRequests instance (created on first use)."""
     global _requests_logger
     if _requests_logger is None:
-        _requests_logger = loggedRequests(logName=CALL_LOG_COLLECTION, vcrmode=False, caching=False,
-                                          logResponse=True, mongo_uri=_uri_with_timeout())
+        _requests_logger = new_requests_logger()
     return _requests_logger
+
+
+def _git_output(folder: Path, *args: str) -> Optional[str]:
+    """Output of a git command run in folder, or None if git fails or is not installed."""
+    try:
+        result = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+@functools.lru_cache(maxsize=None)
+def logged_requests_version() -> dict:
+    """Which logged_requests code records the calls: the folder it is loaded from and, when
+    that folder is a git clone, its commit, branch and whether tracked files have
+    uncommitted changes. Worked out once per process."""
+    folder = Path(logged_requests.__file__).resolve().parent
+    version = {"path": str(folder)}
+    commit = _git_output(folder, "rev-parse", "HEAD")
+    if commit:
+        changes = _git_output(folder, "status", "--porcelain", "--untracked-files=no")
+        version.update(commit=commit, branch=_git_output(folder, "rev-parse", "--abbrev-ref", "HEAD"),
+                       modified=bool(changes))
+    return version
 
 
 def collection():

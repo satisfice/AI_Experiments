@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests for the call log: credential redaction in logged_requests, the HTTP layer in
+"""Tests for the call log: its logged_requests set-up (credentials redacted, a failed write
+raises with the response; logged_requests' own tests are in its repository), the HTTP layer in
 providers.py (reply parsing, transient-error retries), reading records back in
 call_records.py, and token_report's totals. No network or MongoDB is used.
 
@@ -18,6 +19,7 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import call_log  # noqa: E402
 import call_records  # noqa: E402
 import logged_requests  # noqa: E402
 import providers  # noqa: E402
@@ -39,10 +41,11 @@ def http_response(status=200, body=None, headers=None, request_headers=None):
 
 
 class RedactionTests(unittest.TestCase):
-    """Credentials never reach the log; the request sent is not changed."""
+    """The call log's logged_requests set-up: credentials never reach the log, the request
+    sent is not changed, and a failed write raises with the response attached."""
 
     def setUp(self):
-        self.log = logged_requests.loggedRequests("test", vcrmode=False)  # MongoClient connects lazily
+        self.log = call_log.new_requests_logger()  # MongoClient connects lazily
         self.log.col = mock.Mock()
         self.headers = {"x-api-key": SECRET, "Authorization": f"Bearer {SECRET}", "Content-Type": "application/json"}
 
@@ -68,6 +71,23 @@ class RedactionTests(unittest.TestCase):
         with self.assertRaises(RuntimeError) as caught:
             self.send(response)
         self.assertIs(response, caught.exception.unlogged_response)
+
+
+class LibraryVersionTests(unittest.TestCase):
+    """Which logged_requests code recorded the calls (part of the run conditions)."""
+
+    def test_git_clone_reports_commit_branch_and_changes(self):
+        answers = {"rev-parse HEAD": "abc123", "status --porcelain --untracked-files=no": " M logged_requests.py",
+                   "rev-parse --abbrev-ref HEAD": "aioutputformat"}
+        with mock.patch.object(call_log, "_git_output", side_effect=lambda folder, *args: answers[" ".join(args)]):
+            version = call_log.logged_requests_version.__wrapped__()
+        self.assertEqual(("abc123", "aioutputformat", True),
+                         (version["commit"], version["branch"], version["modified"]))
+        self.assertEqual(str(Path(logged_requests.__file__).resolve().parent), version["path"])
+
+    def test_without_git_only_the_folder(self):
+        with mock.patch.object(call_log, "_git_output", return_value=None):
+            self.assertEqual(["path"], list(call_log.logged_requests_version.__wrapped__()))
 
 
 class ReplyParsingTests(unittest.TestCase):
