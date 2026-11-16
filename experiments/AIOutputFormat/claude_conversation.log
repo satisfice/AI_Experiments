@@ -746,3 +746,7 @@ CLAUDE: CodeScene section (review, score, safeguard before commit) and the test 
 USER: open the pull request to James
 
 CLAUDE: gh is not installed (not on PATH or in its usual folders), so the pull request cannot be created from here. Wrote the body (pr skill template: summary diff, before/after evidence, merge danger two-way/small, pyproject.toml question) and opened GitHub's pre-filled compare page (satisfice/logged_requests master <- MichaelBolton:stream-redact-unlogged, commits 80c5373 and 88bdc27) in the browser for the user to submit. Body file in the scratchpad.
+
+USER: That didn't work; the page 404'd. / I'm installing GitHub CLI. / Have you forgotten that I'm running on Windows?
+
+CLAUDE: 404 likely means the browser is not signed in to an account that can see the private repositories (credential check rejected by the user). Corrected the gh setup steps for Windows (new terminal or full path to gh.exe; gh auth login in a separate PowerShell window); logged in claude_errors.log.
