@@ -66,12 +66,6 @@ def _flag_format_inconsistencies(trial_sets, quality_ctx, format_label, issue_ke
         _record_format_rule_inconsistencies_for_set(trial_set, inconsistencies, quality_ctx, issue_key)
 
 
-
-
-
-
-
-
 def _describe_active_filters(options):
     """Build a list of human-readable descriptions of which filters are active,
     for the startup echo line."""
@@ -222,8 +216,6 @@ def _group_trials_into_sets(trials):
         sets_dict[key].trials.append(trial)
 
     return sets_dict
-
-
 
 
 def _initialize_issue_types_and_aggregations():
@@ -389,8 +381,6 @@ def _write_results_and_reports(state, quality_results, options):
     except Exception as e:
         click.echo(format_error("summarize", f"Error writing summary files to {options.target_dir}: {e}"), err=True)
         return False
-
-
 
 
 def _prompt_for_selection_request(request):

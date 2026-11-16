@@ -72,4 +72,3 @@ if 'open(' in content:
 print("\n" + "=" * 70)
 print("SUMMARY OF ISOLATION CONCERNS")
 print("=" * 70)
-

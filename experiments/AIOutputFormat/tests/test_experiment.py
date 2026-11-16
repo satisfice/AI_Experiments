@@ -445,7 +445,6 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         second = self.run_cli([], user_input=reuse)
         self.assert_snapshot("interactive_prompts_then_previous_config", [first, second])
 
-
     def test_interactive_edge_cases(self):
         """No previous config: '0' is rejected; Enter with nothing selected; 'all' formats."""
         typed = "\n".join([

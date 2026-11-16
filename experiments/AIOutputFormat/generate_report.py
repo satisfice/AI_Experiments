@@ -1028,8 +1028,6 @@ def hsl_to_rgb(h, s, l):
     return f'#{r:02x}{g:02x}{b:02x}'
 
 
-
-
 def _model_supports_temperature_safe(model_name):
     """Check whether a model supports temperature, defaulting to True
     (adjust the color) if that can't be determined."""

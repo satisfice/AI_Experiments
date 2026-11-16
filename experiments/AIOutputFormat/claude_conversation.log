@@ -770,3 +770,7 @@ CLAUDE: abbreviate_model_name now removes only a trailing YYYYMMDD date (claudeh
 - animals_100: new summary = previous one with claudehaiku renamed to claudehaiku45; HTML reports from the old and new summaries byte-identical.
 - 4 tests added (tests/test_trial_keys.py); all tests pass. CodeScene: no drops.
 - README (model names in summaries; tests), claude_errors.log.
+
+USER: There seem to be large numbers of empty lines hanging around in summarize.py — and probably in other files, too. / Stick with AIOutputFormat. Follow your recommendation.
+
+CLAUDE: 14 excess blank lines in 4 AIOutputFormat files (summarize.py 10, generate_report.py 2, tests/test_experiment.py 1, analyze_isolation.py 1), mostly left where refactors removed functions. Removed (blank-line deletions only). New tests/test_blank_lines.py guards against recurrence (PEP 8 limits; names file and line). All tests pass; CodeScene: test file 10. README test list; claude_errors.log entry.
