@@ -750,3 +750,7 @@ CLAUDE: gh is not installed (not on PATH or in its usual folders), so the pull r
 USER: That didn't work; the page 404'd. / I'm installing GitHub CLI. / Have you forgotten that I'm running on Windows?
 
 CLAUDE: 404 likely means the browser is not signed in to an account that can see the private repositories (credential check rejected by the user). Corrected the gh setup steps for Windows (new terminal or full path to gh.exe; gh auth login in a separate PowerShell window); logged in claude_errors.log.
+
+USER: gh installed and signed in.
+
+CLAUDE: Pull request opened: https://github.com/satisfice/logged_requests/pull/1 (master <- MichaelBolton:stream-redact-unlogged).
