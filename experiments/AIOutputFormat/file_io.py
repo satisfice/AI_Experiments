@@ -164,9 +164,11 @@ def write_unique_items_file(consolidated_dict: Dict, unique_items_file: Path, ve
 def write_unique_source_items_file(source_items: Set[str], source_items_file: Path, verbose: bool) -> None:
     """Write raw parsed source items (before processing) to source_items_file
     (<prefix>_unique_source_items.txt), sorted by first alphabetical string
-    (case-insensitive), preserving original case. Line breaks inside an item are escaped
-    (escape_line_breaks) so that each line is exactly one item."""
-    sorted_source_items = sorted(source_items, key=extract_first_alpha_string)
+    (case-insensitive), then by the whole item, preserving original case. The second key
+    breaks ties ("77. Aardvark", "80. Aardvark"), which otherwise came out in set order and
+    changed from run to run. Line breaks inside an item are escaped (escape_line_breaks)
+    so that each line is exactly one item."""
+    sorted_source_items = sorted(source_items, key=lambda item: (extract_first_alpha_string(item), item))
     write_items_to_file([escape_line_breaks(item) for item in sorted_source_items], source_items_file)
     if verbose:
         click.echo(f"Wrote {len(sorted_source_items)} unique source items to {source_items_file}")

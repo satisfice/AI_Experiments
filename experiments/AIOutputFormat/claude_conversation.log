@@ -720,3 +720,11 @@ CLAUDE: Before/after comparison on animals_100 (847 outputs; old code = HEAD~ ve
 - results.json and quality.json: no value differences and no key-order differences. unique_items.txt identical.
 - consistentFormat unchanged: the 3 CSV sets with inconsistent_csv_format were already false through the treatment-field check; no numberedText inconsistencies in this experiment.
 - unique_source_items.txt: same 14,054 lines, different order. Two runs of the new code also differ, so this is pre-existing: file_io.write_unique_source_items_file sorts by the first alphabetic word only, and ties ("77. Aardvark", "80. Aardvark") come out in set order, which changes per run. Reported; fix (add the item itself as a tiebreaker) offered, not made.
+
+USER: Yes, fix the sort order. If this is an error, claude_errors.log.
+
+CLAUDE: Fixed and logged as a Defect.
+- file_io.write_unique_source_items_file: sort key (first alpha string, item). summarize._extract_quality_issues_for_prompt had the same flaw (instances sorted by lowercase text, from a set; case variants tied): key (lowercase, exact text).
+- tests/test_summary_order.py: 2 tests; fail on the old code, pass now. All tests pass.
+- Two summarize runs on animals_100: results.json, quality.json, unique_items.txt, unique_source_items.txt byte-identical.
+- README: source-item order and test list.

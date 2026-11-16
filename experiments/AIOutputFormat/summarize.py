@@ -222,7 +222,9 @@ def _extract_quality_issues_for_prompt(trial_key, ctx):
             for item in raw_items:
                 source = ctx.quality_issues_instances[trial_key.model][trial_key.temperature][trial_key.format][trial_key.format_hardness][trial_key.experiment][trial_key.prompt][issue_type].get(item, "unknown")
                 items_with_source.append({"instance": item, "source": source})
-            items_with_source.sort(key=lambda x: x["instance"].lower())
+            # Case-insensitive, then by exact text so instances differing only in case
+            # ("Cat", "cat") come out in the same order on every run (raw_items is a set).
+            items_with_source.sort(key=lambda x: (x["instance"].lower(), x["instance"]))
             prompt_data[issue_type] = items_with_source
     return prompt_data
 

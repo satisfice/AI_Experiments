@@ -356,7 +356,7 @@ summarize.py works on one **target folder**, `results/` unless `-t` names anothe
 - `<prefix>_results.json`: every trial's metadata and items (after cleanup). Duplicate counts per trial: `duplicatedItems` is how many distinct items occur more than once, and `totalDuplicates` counts every occurrence after an item's first (`cat, cat, cat, dog, dog, eel` gives 2 and 3). These replace the single `duplicates` field (equal to `duplicatedItems`) in results files from before 2026-11-09.
 - `<prefix>_quality.json` (when there are quality issues)
 - `<prefix>_unique_items.txt`: each distinct item after cleanup (lowercased; invisible characters such as zero-width spaces, soft hyphens and variation selectors removed; punctuation, bullets, numbers and quotes stripped), sorted. Rules are documented in `cleanup_rules.json`. Line breaks inside an item are written as `\n`, so each line is one item. Lines end in CRLF on Windows.
-- `<prefix>_unique_source_items.txt`: each distinct item exactly as the parser extracted it, before cleanup (original case and stray characters kept), sorted by its first run of letters ignoring case, so variants of one name sit together. Line breaks inside an item are written as `\n`, so each line is one item. Compare it with `_unique_items.txt` to see what cleanup changed.
+- `<prefix>_unique_source_items.txt`: each distinct item exactly as the parser extracted it, before cleanup (original case and stray characters kept), sorted by its first run of letters ignoring case, so variants of one name sit together, then by the whole item, so the order is the same on every run (before 2026-11-16, items with the same first word, such as `77. Aardvark` and `80. Aardvark`, came out in a different order each run). Line breaks inside an item are written as `\n`, so each line is one item. Compare it with `_unique_items.txt` to see what cleanup changed.
 
 `unique_source_items.txt` files written between 2026-08-17 and 2026-11-09 are wrong: a refactoring made them collect the cleaned items, so they hold the same items as `unique_items.txt` in a different order.
 
@@ -808,6 +808,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 `tests/test_item_cleanup.py` checks the Strip-Invisible-Characters rule, on its own and within `process_and_track`.
 
 `tests/test_format_registry.py` checks `formats.json` and `format_registry.py`: every format has a parser and a style detector and every parser a format, the `.yaml` alias, every format name used by code tables (style detectors, codefenced formats, set_report exceptions) exists, a missing field or shared extension is reported, lookups ignore case with one fallback (`unknown`), the `--format` filter accepts a key, name, label or extension, generate_report's extensions, labels and colours, and that a format-rule inconsistency makes a trial set inconsistent for every checked format (CSV and numberedText included).
+
+`tests/test_summary_order.py` checks that summary output does not depend on set order: source items with the same first word, and quality-issue instances that differ only in case, come out in one fixed order.
 
 `tests/test_set_report.py` checks `set_report.py`: rule grouping (including the `.txt1` exception and the fallback for unlisted tags), rule tallies, the clean-trial test, ranking with ties, the measures, loading and report assembly.
 
