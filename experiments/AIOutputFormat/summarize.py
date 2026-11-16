@@ -39,7 +39,6 @@ from data_models import (
     QualityAnalysisResults, ReportOptions, ReportContext, SummarizeFilters, DEFAULT_TARGET_DIR
 )
 
-
 # Map file extensions to format types
 FORMAT_MAP = {
     '.txt': 'text',
