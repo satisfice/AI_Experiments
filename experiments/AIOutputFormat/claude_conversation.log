@@ -728,3 +728,7 @@ CLAUDE: Fixed and logged as a Defect.
 - tests/test_summary_order.py: 2 tests; fail on the old code, pass now. All tests pass.
 - Two summarize runs on animals_100: results.json, quality.json, unique_items.txt, unique_source_items.txt byte-identical.
 - README: source-item order and test list.
+
+USER: commit the chch1 deletions
+
+CLAUDE: Committed df5ad72: 421 deletions (420 chch1 outputs and 20260311150924-chch1.log), nothing else staged.
