@@ -15,7 +15,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import generate_report  # noqa: E402
+import set_report  # noqa: E402
 import summarize  # noqa: E402
+from config import abbreviate_model_name, summary_model_keys  # noqa: E402
 from data_models import ItemCountKey, QualityContext, Trial, TrialKey  # noqa: E402
 from trial_loading import update_aggregations_from_trial  # noqa: E402
 
@@ -37,8 +40,8 @@ class TrialKeyTests(unittest.TestCase):
 
     def test_key_abbreviates_model_and_stringifies_temperature(self):
         key = TrialKey.of_trial(trial(1))
-        self.assertEqual(TrialKey("claudehaiku", "None", "JSON", "soft", "exp", "animals"), key)
-        self.assertEqual(ItemCountKey("claudehaiku", "None", "JSON", "soft", "exp"), ItemCountKey.of(key))
+        self.assertEqual(TrialKey("claudehaiku45", "None", "JSON", "soft", "exp", "animals"), key)
+        self.assertEqual(ItemCountKey("claudehaiku45", "None", "JSON", "soft", "exp"), ItemCountKey.of(key))
 
 
 class DatedModelIssuesTests(unittest.TestCase):
@@ -55,12 +58,47 @@ class DatedModelIssuesTests(unittest.TestCase):
         sets = summarize._group_trials_into_sets(trials)
         output = summarize._build_quality_issues_dict(sets, {}, state.format_style_counts, state.quality,
                                                       state.cleanup_rules_agg, issue_types, ["formatStyle", "codeblock"])
-        prompt = output["claudehaiku"]["None"]["JSON"]["soft"]["exp"]["animals"]
+        prompt = output["claudehaiku45"]["None"]["JSON"]["soft"]["exp"]["animals"]
         self.assertEqual([{"instance": "cat.", "source": trials[0].filename}], prompt["trailing_punctuation"])
         self.assertEqual([trials[0].filename], [e["instance"] for e in prompt["non-western-characters"]])
         self.assertEqual({"single lines": 2, "non-western-characters": 1}, prompt["formatIssues"])
         self.assertEqual({"Lowercase": 2}, prompt["cleanupRules"])
-        self.assertEqual([2, 2], state.item_count_stats[ItemCountKey("claudehaiku", "None", "JSON", "soft", "exp")])
+        self.assertEqual([2, 2], state.item_count_stats[ItemCountKey("claudehaiku45", "None", "JSON", "soft", "exp")])
+
+
+class AbbreviationTests(unittest.TestCase):
+    """Only the 8-digit release date is removed, so a version written before it survives;
+    readers still find summaries keyed by the pre-2026-11-16 abbreviation."""
+
+    def test_only_the_date_is_removed(self):
+        cases = {"claudehaiku4520251001": "claudehaiku45", "gpt41nano20250414": "gpt41nano",
+                 "claude-3-5-haiku-20241022": "claude-3-5-haiku", "claudehaiku3520241022": "claudehaiku35",
+                 "llama318b": "llama318b", "qwen3_8b": "qwen3_8b", "model12345678": "model12345678"}
+        self.assertEqual(cases, {name: abbreviate_model_name(name) for name in cases})
+
+    def test_summary_keys_current_then_legacy(self):
+        self.assertEqual(["claudehaiku45", "claudehaiku"], summary_model_keys("claudehaiku4520251001"))
+        self.assertEqual(["gpt41nano"], summary_model_keys("gpt41nano20250414"))
+
+    @staticmethod
+    def quality_for(model_key):
+        return {model_key: {"None": {"JSON": {"soft": {"exp": {"animals": {"preamble_leak": [{"instance": "Here"}]}}}}}}}
+
+    def test_set_report_reads_old_and_new_summaries(self):
+        results = {".json": [{"filename": "f", "metadata": {"model": DATED_MODEL, "temperature": None, "format": "JSON",
+                                                            "formatHardness": "soft", "experiment": "exp",
+                                                            "prompt": "animals"}}]}
+        for model_key in ("claudehaiku45", "claudehaiku"):
+            sets = set_report.load_sets(results, self.quality_for(model_key), "exp")
+            only = next(iter(sets.values()))
+            self.assertEqual("claudehaiku45", only.key.model)
+            self.assertIn("preamble_leak", only.quality, model_key)
+
+    def test_html_report_reads_old_and_new_summaries(self):
+        key = TrialKey(DATED_MODEL, "None", "JSON", "soft", "exp", "animals")
+        for model_key in ("claudehaiku45", "claudehaiku"):
+            issues, _ = generate_report.get_cleanup_data_for_trial_key(self.quality_for(model_key), key)
+            self.assertTrue(issues, model_key)
 
 
 class QualityContextTests(unittest.TestCase):

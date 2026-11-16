@@ -320,11 +320,33 @@ def parse_temperature(temp_str: str) -> tuple:
     return temp_int / 10.0, f"{temp_int:02d}"
 
 
+# A trailing release date YYYYMMDD (2000-2099), with an optional hyphen before it.
+_DATE_STAMP_RE = re.compile(r'-?20\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$')
+
+
 def abbreviate_model_name(model_name):
     """
-    Remove date stamps and other suffixes from model names for display.
+    Remove a trailing release date from a model name, for display and as the model key in
+    summaries (_quality.json). Only the 8-digit date goes, so a version number written just
+    before it is kept.
     E.g., 'claude-3-5-haiku-20241022' -> 'claude-3-5-haiku'
     E.g., 'gpt41nano20250414' -> 'gpt41nano'
+    E.g., 'claudehaiku4520251001' -> 'claudehaiku45'
+    Before 2026-11-16 every trailing run of 8 or more digits was removed, which also
+    removed the version ('claudehaiku'); see legacy_abbreviated_model_name.
     """
-    # Remove trailing date-like patterns (8+ digits, with optional hyphen prefix)
+    return _DATE_STAMP_RE.sub('', model_name)
+
+
+def legacy_abbreviated_model_name(model_name):
+    """The abbreviation used before 2026-11-16 (every trailing run of 8+ digits removed,
+    'claudehaiku4520251001' -> 'claudehaiku'); summaries written then use it as model key."""
     return re.sub(r'-?\d{8,}$', '', model_name)
+
+
+def summary_model_keys(model_name):
+    """The model keys a summary (_quality.json) may use for this model, current form first:
+    readers try them in order, so summaries written before 2026-11-16 are still read."""
+    keys = [abbreviate_model_name(model_name)]
+    legacy = legacy_abbreviated_model_name(model_name)
+    return keys if legacy in keys else keys + [legacy]

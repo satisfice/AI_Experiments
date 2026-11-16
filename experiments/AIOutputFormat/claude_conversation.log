@@ -763,3 +763,10 @@ CLAUDE: Overbuilt: the six-level nested defaultdicts were always written and rea
 - Related, not fixed: abbreviate_model_name strips "4520251001" whole, giving "claudehaiku" (version lost; Haiku 3.5 and 4.5 would merge).
 - tests/test_trial_keys.py: 5 tests. All tests pass. CodeScene: no drops (summarize 9.53, trial_loading 9.68, data_models/reporting 10).
 - README (older _quality.json incomplete for date-stamped models; module list; tests). claude_errors.log Defect entry.
+
+USER: Yes, fix the abbreviation.
+
+CLAUDE: abbreviate_model_name now removes only a trailing YYYYMMDD date (claudehaiku4520251001 -> claudehaiku45). legacy_abbreviated_model_name keeps the old rule; summary_model_keys lets set_report.py and generate_report.py read summaries keyed by either form.
+- animals_100: new summary = previous one with claudehaiku renamed to claudehaiku45; HTML reports from the old and new summaries byte-identical.
+- 4 tests added (tests/test_trial_keys.py); all tests pass. CodeScene: no drops.
+- README (model names in summaries; tests), claude_errors.log.

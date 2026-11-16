@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import NamedTuple
 from collections import Counter, defaultdict
 import plotly.graph_objects as go
-from config import abbreviate_model_name, get_model_color, model_supports_temperature, get_format_instruction
+from config import (abbreviate_model_name, get_model_color, model_supports_temperature, get_format_instruction,
+                    summary_model_keys)
 from data_models import TrialKey, DEFAULT_TARGET_DIR
 from file_io import RESULTS_FILENAME, QUALITY_FILENAME, companion_path, find_results_file
 from utils import format_error, print_error, detect_preamble_leak
@@ -1206,6 +1207,12 @@ def _labels_for_issue_key(key, value):
     return [f"{label} {trial_str}".strip() if trial_str else label]
 
 
+def _model_quality(quality_data, model):
+    """A model's part of _quality.json: under its current key, or the pre-2026-11-16 form
+    older summaries use (config.summary_model_keys); {} if neither is present."""
+    return next((quality_data[k] for k in summary_model_keys(model) if k in quality_data), {})
+
+
 def get_cleanup_data_for_trial_key(quality_data, trial_key):
     """
     Return (quality_issues, cleanup_rules) for a specific TrialKey.
@@ -1216,8 +1223,7 @@ def get_cleanup_data_for_trial_key(quality_data, trial_key):
     if not quality_data:
         return [], []
 
-    abbrev_model = abbreviate_model_name(trial_key.model)
-    prompt_data = quality_data.get(abbrev_model, {}).get(str(trial_key.temperature), {}).get(trial_key.format, {}).get(trial_key.format_hardness, {}).get(trial_key.experiment, {}).get(trial_key.prompt, {})
+    prompt_data = _model_quality(quality_data, trial_key.model).get(str(trial_key.temperature), {}).get(trial_key.format, {}).get(trial_key.format_hardness, {}).get(trial_key.experiment, {}).get(trial_key.prompt, {})
     if not prompt_data:
         return [], []
 
