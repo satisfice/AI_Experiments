@@ -742,3 +742,7 @@ CLAUDE: Fixed on the pull-request branch stream-redact-unlogged (88bdc27), merge
 USER: Yes (add CodeScene instructions to the logged_requests CLAUDE.md)
 
 CLAUDE: CodeScene section (review, score, safeguard before commit) and the test command added to CLAUDE.md on the fork's master (ed2136d), outside the pull request; merged into aioutputformat (4a064ab); both pushed; clone on aioutputformat.
+
+USER: open the pull request to James
+
+CLAUDE: gh is not installed (not on PATH or in its usual folders), so the pull request cannot be created from here. Wrote the body (pr skill template: summary diff, before/after evidence, merge danger two-way/small, pyproject.toml question) and opened GitHub's pre-filled compare page (satisfice/logged_requests master <- MichaelBolton:stream-redact-unlogged, commits 80c5373 and 88bdc27) in the browser for the user to submit. Body file in the scratchpad.
