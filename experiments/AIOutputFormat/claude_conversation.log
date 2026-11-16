@@ -713,3 +713,10 @@ CLAUDE: Done.
 - tests/test_format_registry.py: 11 tests (parser/detector coverage both ways, names used by code tables, alias, load errors, lookups, filter, report labels/colours, consistentFormat for every checked format). 117 tests pass. CodeScene: no score dropped; format_registry.py 10.
 - README: formats.json fields, --format filter, file and test lists, note to re-summarize for CSV/numberedText consistency. claude_errors.log: Design Drift entry.
 - Pending: before/after summarize comparison on chch1; MongoDB is stopped and starting it needs administrator rights.
+
+USER: Don't use *chch*. MongoDB is started.
+
+CLAUDE: Before/after comparison on animals_100 (847 outputs; old code = HEAD~ versions of the changed files, run on a separate copy):
+- results.json and quality.json: no value differences and no key-order differences. unique_items.txt identical.
+- consistentFormat unchanged: the 3 CSV sets with inconsistent_csv_format were already false through the treatment-field check; no numberedText inconsistencies in this experiment.
+- unique_source_items.txt: same 14,054 lines, different order. Two runs of the new code also differ, so this is pre-existing: file_io.write_unique_source_items_file sorts by the first alphabetic word only, and ties ("77. Aardvark", "80. Aardvark") come out in set order, which changes per run. Reported; fix (add the item itself as a tiebreaker) offered, not made.
