@@ -732,3 +732,9 @@ CLAUDE: Fixed and logged as a Defect.
 USER: commit the chch1 deletions
 
 CLAUDE: Committed df5ad72: 421 deletions (420 chch1 outputs and 20260311150924-chch1.log), nothing else staged.
+
+USER: fix the jsonpickle deprecation warning on the fork
+
+CLAUDE: Fixed on the pull-request branch stream-redact-unlogged (88bdc27), merged into aioutputformat (446ee5a), both pushed; clone back on aioutputformat.
+- jsonpickle 4 warns whenever keys is false, so keys=False cannot silence it; encode now passes keys=True (jsonpickle 5 default). Output identical for a synthetic response and the 15 newest real response_object documents, which still decode. Nothing in either repo decodes response_object.
+- logged_requests tests: 13 pass with DeprecationWarning as an error (new test for it). AIOutputFormat tests pass with no jsonpickle warning.
