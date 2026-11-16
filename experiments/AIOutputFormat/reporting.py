@@ -4,9 +4,9 @@
 Handles printing analysis reports, quality issue breakdowns, and format consistency status."""
 
 import sys
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any
 
-from data_models import TrialKey, QualityContext, PromptAnalysisContext, ReportContext, IssueDisplaySpec
+from data_models import TrialKey, ItemCountKey, PromptAnalysisContext, ReportContext, IssueDisplaySpec
 from utils import calculate_statistics
 
 
@@ -46,7 +46,7 @@ def print_issue_instance_items(items: List[str], issue_key: str, with_instance: 
     for item in items[:5]:
         suffix = ""
         if with_instance:
-            instance_file = ctx.quality_ctx.instances[trial_key.model][str(trial_key.temperature)][trial_key.format][trial_key.format_hardness][trial_key.experiment][trial_key.prompt][issue_key].get(item)
+            instance_file = ctx.quality_ctx.source(trial_key, issue_key, item)
             suffix = f" Instance: {instance_file}" if instance_file else ""
         _safe_write(f"          - {ascii(item)}{suffix}")
 
@@ -85,30 +85,16 @@ def print_prompt_analysis(prompt_data: dict, ctx: PromptAnalysisContext) -> None
     print_issue_type_breakdown(prompt_data, ctx)
 
 
-def _walk_leaves(nested: dict, depth: int):
-    """Yield (keys_tuple, leaf) for every leaf of a dict nested exactly `depth`
-    levels deep. Keeps nesting shallow regardless of `depth` by recursing
-    instead of stacking one loop per level."""
-    if depth == 0:
-        yield (), nested
-        return
-    for key, sub in nested.items():
-        for sub_keys, leaf in _walk_leaves(sub, depth - 1):
-            yield (key,) + sub_keys, leaf
-
-
 def _sorted_item_count_groups(item_count_stats):
-    """Flatten item_count_stats (5 levels: model, temperature, format,
-    format_hardness, experiment -> counts) into a single sorted list of
-    (model, temperature, format, format_hardness, experiment, counts) tuples,
-    in the same order the original nested-per-level sorts produced."""
-    groups = [keys + (counts,) for keys, counts in _walk_leaves(item_count_stats, 5)]
+    """item_count_stats ({ItemCountKey: counts}) as a sorted list of
+    (model, temperature, format, format_hardness, experiment, counts) tuples."""
+    groups = [tuple(key) + (counts,) for key, counts in item_count_stats.items()]
     groups.sort(key=lambda g: (g[0], g[1] == "unknown", g[1], g[2].casefold(), g[3], g[4]))
     return groups
 
 
 def print_analysis_report(
-    item_count_stats: Dict[str, Dict[Any, Dict[str, Dict[str, Dict[str, List[int]]]]]],
+    item_count_stats: Dict[ItemCountKey, List[int]],
     quality_issues_dict: Dict[str, Dict[str, Dict[str, Dict[str, Dict[str, Dict[str, Any]]]]]],
     report_ctx: ReportContext
 ) -> None:

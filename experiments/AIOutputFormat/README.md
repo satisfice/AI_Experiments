@@ -360,6 +360,8 @@ summarize.py works on one **target folder**, `results/` unless `-t` names anothe
 
 `unique_source_items.txt` files written between 2026-08-17 and 2026-11-09 are wrong: a refactoring made them collect the cleaned items, so they hold the same items as `unique_items.txt` in a different order.
 
+`_quality.json` files written before 2026-11-16 are missing issues for models whose stored names end in a date stamp (e.g. `claudehaiku4520251001`, `gpt41nano20250414`): every item-level issue (punctuation, length, preamble leaks, repeated characters and sequences) and every per-file format issue (`non-western-characters`, `single-span-tag`, ...) was recorded under the full model name but looked up under the shortened one, so none appeared. Their set-level issues (inconsistent case and format rules) were unaffected. Summarize again to get the complete file; `animals_100`, for example, gains 28 entries for Claude Haiku 4.5, which previously showed no item-level issues at all.
+
 **Format styles.** Each trial's `formatStyle` (in `_results.json`, counted per set in `_quality.json` under `formatIssues`) describes how the response is laid out. Two trials in a set with different styles make the set inconsistent. For markdown (`.md`) the style comes from the kinds of line in the response: `bulleted list`, `numbered list`, `plain lines`, `bold lines`, or `mixed (...)` listing the kinds found (`mixed (numbered, plain)` is typically a preamble before a list; `fence` is a stray code-fence line), with ` in markdown backticks` added when the whole response is code-fenced. Summaries written before 2026-11-12 give `unknown` for every markdown output.
 
 **Cleanup counts.** Rules that change individual items store the number changed in each trial's `cleanup` (`"Strip-Leading-Bullets": 12`); rules that act on the whole response store `true`. Since 2026-11-12 `Lowercase`, `Markdown-Strip-Bold-Tags`, `Markdown-Strip-Italic-Tags`, `Markdown-Strip-Bold-And-Italic`, `MD-Header-Removal` (header lines skipped), `HTML-Stray-Tag-Cleanup` and `Blockquote-Marker-Cleanup` store counts too; earlier summaries have `true` for them.
@@ -809,6 +811,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 
 `tests/test_format_registry.py` checks `formats.json` and `format_registry.py`: every format has a parser and a style detector and every parser a format, the `.yaml` alias, every format name used by code tables (style detectors, codefenced formats, set_report exceptions) exists, a missing field or shared extension is reported, lookups ignore case with one fallback (`unknown`), the `--format` filter accepts a key, name, label or extension, generate_report's extensions, labels and colours, and that a format-rule inconsistency makes a trial set inconsistent for every checked format (CSV and numberedText included).
 
+`tests/test_trial_keys.py` checks the trial key and the aggregation tables keyed by it: the key shortens the model name and makes the temperature a string; a date-stamped model's item-level issue, per-file format issue, format-style counts, cleanup-rule counts and item counts all reach the quality output; reading the quality tables creates no entries; the first source file of an issue is kept; and an unknown issue type is rejected.
+
 `tests/test_summary_order.py` checks that summary output does not depend on set order: source items with the same first word, and quality-issue instances that differ only in case, come out in one fixed order.
 
 `tests/test_set_report.py` checks `set_report.py`: rule grouping (including the `.txt1` exception and the fallback for unlisted tags), rule tallies, the clean-trial test, ranking with ties, the measures, loading and report assembly.
@@ -829,6 +833,9 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 - `run_manifest.py`: Run manifest (`runs/<start>.manifest.json`, one item per output), the per-output progress log (`runs/<start>.progress.log`), and the status of the most recent run (done/missing outputs) used by the web front-end and the CLI
 - `experiment_server.py` + `experiment_frontend.html`: Flask web front-end that builds and runs `experiment.py` commands and streams their output
 - `summarize.py`: Parser for output files, consolidates results into JSON with quality analysis
+- `trial_loading.py`: Reads output files into trials for summarize.py and adds each trial to the aggregation tables
+- `data_models.py`: Shared data types: `TrialKey` (model, temperature, format, hardness, experiment, prompt; built only by `TrialKey.from_metadata` / `of_trial`), `ItemCountKey`, `QualityContext` (quality issues and their source files, per trial set), `Trial`, `TrialSet` and summarize.py's option bundles. The aggregation tables are flat dicts keyed by `TrialKey`.
+- `reporting.py`: summarize.py's verbose analysis report (`-a -v`)
 - `file_io.py`: Writes summarize.py's summary files, and names and finds them (`<experiment|all>_<stamp>_` prefix, newest-file lookup used by `generate_report.py` and the `results_to_*.py` scripts)
 - `process_single_file.py`: Orchestrates single-file parsing (format detection, per-format parser dispatch via `PARSERS`, item cleanup/quality pipeline, filename metadata extraction)
 - `format_registry.py`: Every per-format fact (extension, aliases, name, label, colour, inconsistency issue), read from `formats.json` and checked on load; lookups by extension or name ignore case

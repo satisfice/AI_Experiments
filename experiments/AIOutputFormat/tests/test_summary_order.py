@@ -17,7 +17,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import summarize  # noqa: E402
-from data_models import TrialKey  # noqa: E402
+from data_models import QualityContext, TrialKey  # noqa: E402
 from file_io import write_unique_source_items_file  # noqa: E402
 
 
@@ -41,13 +41,10 @@ class QualityInstanceOrderTests(unittest.TestCase):
     @staticmethod
     def instances(raw_items):
         key = TrialKey("m", "None", "JSON", "soft", "exp", "animals")
-        issues = {"inconsistent_case": raw_items}
-        path = [key.model, key.temperature, key.format, key.format_hardness, key.experiment, key.prompt]
-        output, sources = issues, {"inconsistent_case": {}}
-        for level in reversed(path):
-            output, sources = {level: output}, {level: sources}
-        ctx = SimpleNamespace(quality_issues_output=output, quality_issues_instances=sources,
-                              issue_types=["inconsistent_case"])
+        quality = QualityContext()
+        for item in raw_items:
+            quality.record(key, "inconsistent_case", item, "f")
+        ctx = SimpleNamespace(quality=quality, issue_types=["inconsistent_case"])
         data = summarize._extract_quality_issues_for_prompt(key, ctx)
         return [entry["instance"] for entry in data["inconsistent_case"]]
 

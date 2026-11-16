@@ -754,3 +754,12 @@ CLAUDE: 404 likely means the browser is not signed in to an account that can see
 USER: gh installed and signed in.
 
 CLAUDE: Pull request opened: https://github.com/satisfice/logged_requests/pull/1 (master <- MichaelBolton:stream-redact-unlogged).
+
+USER: Back to summarize.py. The chunk of code (_make_six_level_defaultdict) looks crazy. Is it? / Go ahead.
+
+CLAUDE: Overbuilt: the six-level nested defaultdicts were always written and read with all six keys (= TrialKey) and never walked level by level. Flattened to dicts keyed by TrialKey (ItemCountKey for item counts); QualityContext.record/issues/source; TrialKey.from_metadata/of_trial build every key.
+- Found while reading the uses: quality issues were recorded under the stored model name but read under abbreviate_model_name, so date-stamped models (claudehaiku4520251001) lost every item-level and per-file format issue from _quality.json. Verified on animals_100: Haiku had 0 item-level entries though 17 trials carry itemIssues and 44 formatIssues.
+- Before/after on animals_100 with -a -v: results.json, unique_items, unique_source_items identical; quality.json differs only by 28 added Claude Haiku entries; console report +26 lines, none removed.
+- Related, not fixed: abbreviate_model_name strips "4520251001" whole, giving "claudehaiku" (version lost; Haiku 3.5 and 4.5 would merge).
+- tests/test_trial_keys.py: 5 tests. All tests pass. CodeScene: no drops (summarize 9.53, trial_loading 9.68, data_models/reporting 10).
+- README (older _quality.json incomplete for date-stamped models; module list; tests). claude_errors.log Defect entry.

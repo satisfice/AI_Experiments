@@ -3,9 +3,12 @@
 
 Separated to avoid circular imports."""
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple, Optional, List
+
+from config import abbreviate_model_name
 
 # Default folder summarize.py reads result files from and writes its summary files to
 # (overridden with --target/-t; generate_report.py and results_to_*.py use the same default).
@@ -20,8 +23,15 @@ class TrialKey(NamedTuple):
     experiment -- the two gaps caused two different silent-collision bugs before
     being unified here). format_hardness sits next to format since it qualifies
     the format request; experiment sits next to prompt since an experiment is a
-    named batch of prompts. Order matches the nesting used throughout the
-    aggregation dicts keyed by these same fields.
+    named batch of prompts. summarize.py's aggregation tables are dicts keyed
+    by TrialKey directly.
+
+    Build keys with from_metadata / of_trial, never field by field: the model is
+    abbreviated (date stamp removed) and the temperature made a string in one
+    place. Before 2026-11-16 the key was assembled by hand in several places and
+    quality issues were recorded under the unabbreviated model name but read
+    under the abbreviated one, so for date-stamped models (claudehaiku4520251001)
+    they never reached _quality.json.
 
     Named `format`, not `file_type`, per CONTEXT.md's glossary: Format is the
     canonical term for the output structure requested (text, JSON, YAML, ...);
@@ -33,12 +43,71 @@ class TrialKey(NamedTuple):
     experiment: str
     prompt: str
 
+    @classmethod
+    def from_metadata(cls, metadata: dict, format_name: str) -> "TrialKey":
+        """The key for a trial with this metadata and format name."""
+        return cls(abbreviate_model_name(metadata.get("model", "unknown")),
+                   str(metadata.get("temperature", "unknown")),
+                   format_name,
+                   metadata.get("formatHardness", "unknown"),
+                   metadata.get("experiment", "unknown"),
+                   metadata.get("prompt", "unknown"))
+
+    @classmethod
+    def of_trial(cls, trial: "Trial") -> "TrialKey":
+        """The key for a Trial."""
+        return cls.from_metadata(trial.metadata, trial.format)
+
+
+class ItemCountKey(NamedTuple):
+    """A TrialKey without the prompt: item counts are grouped across prompts for the
+    analysis report (one line per model / temperature / format / hardness / experiment)."""
+    model: str
+    temperature: str
+    format: str
+    format_hardness: str
+    experiment: str
+
+    @classmethod
+    def of(cls, trial_key: TrialKey) -> "ItemCountKey":
+        return cls(*trial_key[:5])
+
+
+def _issue_sets():
+    return defaultdict(lambda: defaultdict(set))
+
+
+def _issue_sources():
+    return defaultdict(lambda: defaultdict(dict))
+
 
 @dataclass
 class QualityContext:
-    """Bundles quality issues output and instances for cohesive passing to functions."""
-    output: dict
-    instances: dict
+    """The quality issues found, per trial set.
+
+    output[trial_key][issue_type] is the set of instances (items or filenames) with that
+    issue; instances[trial_key][issue_type][instance] is the first file the instance came
+    from. Write with record() and read with issues() / source(): reading never creates
+    entries. If issue_types is given, recording any other issue type raises ValueError
+    (a misspelt type would otherwise be recorded and never reported)."""
+    output: dict = field(default_factory=_issue_sets)
+    instances: dict = field(default_factory=_issue_sources)
+    issue_types: frozenset = frozenset()
+
+    def record(self, key: TrialKey, issue_type: str, instance: str, source: str) -> None:
+        """Record one instance of an issue in a trial set, keeping its first source file."""
+        if self.issue_types and issue_type not in self.issue_types:
+            raise ValueError(f"Unknown quality issue type '{issue_type}' (instance {instance!r} from {source})")
+        self.output[key][issue_type].add(instance)
+        self.instances[key][issue_type].setdefault(instance, source)
+
+    def issues(self, key: TrialKey) -> dict:
+        """{issue_type: set of instances} for a trial set ({} if none)."""
+        return self.output.get(key, {})
+
+    def source(self, key: TrialKey, issue_type: str, instance: str, default=None):
+        """The first file an instance of an issue came from, or default."""
+        return self.instances.get(key, {}).get(issue_type, {}).get(instance, default)
 
 
 @dataclass
@@ -166,13 +235,13 @@ class TrialSet:
 
 @dataclass
 class AggregationState:
-    """Bundles all mutable aggregation structures to avoid parameter explosion."""
+    """Bundles all mutable aggregation structures to avoid parameter explosion.
+    The tables are flat dicts keyed by TrialKey (ItemCountKey for item counts)."""
     consolidated: dict
-    quality_issues_output: dict
-    quality_issues_instances: dict
-    format_style_counts: dict
-    item_count_stats: dict
-    cleanup_rules_agg: dict
+    quality: QualityContext                 # quality issues and their source files
+    format_style_counts: dict               # TrialKey -> Counter(formatStyle or format issue -> files)
+    item_count_stats: dict                  # ItemCountKey -> [item count of each file]
+    cleanup_rules_agg: dict                 # TrialKey -> Counter(cleanup rule -> trials)
     format_aggs: dict
     skipped_trials: list
     zero_item_files: list

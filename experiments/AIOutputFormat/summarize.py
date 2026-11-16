@@ -4,12 +4,10 @@ import json
 import sys
 import click
 from dataclasses import dataclass
-from typing import NamedTuple, Optional
 from pathlib import Path
 from collections import defaultdict, Counter
 
 from call_log import CallLogUnavailable
-from config import abbreviate_model_name
 from utils import format_error, calculate_statistics
 from process_single_file import (
     trim_items, is_alphabetical_order, process_and_track,
@@ -40,77 +38,10 @@ from data_models import (
 )
 
 
-# ── Shared low-level helpers ──────────────────────────────────────────────────
-
-def _make_six_level_defaultdict(innermost_factory):
-    """Create a 6-level nested defaultdict: model -> temperature -> format ->
-    format_hardness -> experiment -> prompt. innermost_factory: callable that
-    returns the innermost value."""
-    return defaultdict(
-        lambda: defaultdict(
-            lambda: defaultdict(
-                lambda: defaultdict(
-                    lambda: defaultdict(
-                        lambda: defaultdict(innermost_factory)
-                    )
-                )
-            )
-        )
-    )
-
-
-
-
-def _make_issue_output_dicts(issue_types):
-    """Create the quality issues output and instances tracking dicts.
-
-    Returns:
-        (quality_issues_output, quality_issues_instances) — nested dicts for tracking
-        quality issues and their instance source files.
-        Structure: model -> temperature -> format -> format_hardness -> experiment -> prompt -> issue_type -> {items|instances}
-    """
-    quality_issues_output = _make_six_level_defaultdict(lambda: {k: set() for k in issue_types})
-    quality_issues_instances = _make_six_level_defaultdict(lambda: {k: {} for k in issue_types})
-    return quality_issues_output, quality_issues_instances
-
-
-def _make_format_style_counts():
-    """Create the format style counts tracking dict.
-
-    Returns:
-        format_style_counts — nested dict for counting how many files use each format style.
-        Structure: model -> temperature -> format -> format_hardness -> experiment -> prompt -> formatStyle -> count
-    """
-    return _make_six_level_defaultdict(lambda: defaultdict(int))
-
-
-def _make_cleanup_rules_agg():
-    """Create the cleanup rules aggregation dict.
-
-    Returns:
-        cleanup_rules_agg — nested Counter dict tracking rule invocation across trials.
-        Structure: model -> temperature -> format -> format_hardness -> experiment -> prompt -> Counter(rule_name -> count)
-        Each count is the number of trials in the set that triggered that rule.
-    """
-    return _make_six_level_defaultdict(Counter)
-
-
 def _record_case_inconsistencies_for_set(trial_set, inconsistencies, quality_ctx):
-    """Record case inconsistencies detected in a trial set into aggregation dicts."""
-    if not inconsistencies:
-        return
-
-    model = trial_set.model
-    temp = trial_set.temperature
-    format_type = trial_set.format
-    hardness = trial_set.format_hardness
-    experiment = trial_set.experiment
-    prompt = trial_set.prompt
-
+    """Record case inconsistencies detected in a trial set into quality_ctx."""
     for case_val, instance_filename in inconsistencies.items():
-        quality_ctx.output[model][temp][format_type][hardness][experiment][prompt]["inconsistent_case"].add(case_val)
-        if case_val not in quality_ctx.instances[model][temp][format_type][hardness][experiment][prompt]["inconsistent_case"]:
-            quality_ctx.instances[model][temp][format_type][hardness][experiment][prompt]["inconsistent_case"][case_val] = instance_filename
+        quality_ctx.record(trial_set.key, "inconsistent_case", case_val, instance_filename)
 
 
 def _flag_case_inconsistencies(trial_sets, quality_ctx):
@@ -121,21 +52,9 @@ def _flag_case_inconsistencies(trial_sets, quality_ctx):
 
 
 def _record_format_rule_inconsistencies_for_set(trial_set, inconsistencies, quality_ctx, issue_key):
-    """Record format rule inconsistencies detected in a trial set into aggregation dicts."""
-    if not inconsistencies:
-        return
-
-    model = trial_set.model
-    temp = trial_set.temperature
-    format_type = trial_set.format
-    hardness = trial_set.format_hardness
-    experiment = trial_set.experiment
-    prompt = trial_set.prompt
-
+    """Record format rule inconsistencies detected in a trial set into quality_ctx."""
     for rule, instance_filename in inconsistencies.items():
-        quality_ctx.output[model][temp][format_type][hardness][experiment][prompt][issue_key].add(rule)
-        if rule not in quality_ctx.instances[model][temp][format_type][hardness][experiment][prompt][issue_key]:
-            quality_ctx.instances[model][temp][format_type][hardness][experiment][prompt][issue_key][rule] = instance_filename
+        quality_ctx.record(trial_set.key, issue_key, rule, instance_filename)
 
 
 def _flag_format_inconsistencies(trial_sets, quality_ctx, format_label, issue_key):
@@ -183,13 +102,7 @@ def _compute_format_consistency(consolidated_dict, treatment_fields):
         format_type = format_name(ext)
         for entry in entries:
             metadata = entry["metadata"]
-            prompt = metadata.get("prompt", "unknown")
-            model = abbreviate_model_name(metadata.get("model", "unknown"))
-            temperature = str(metadata.get("temperature", "unknown"))
-            hardness = metadata.get("formatHardness", "unknown")
-            experiment = metadata.get("experiment", "unknown")
-
-            key = TrialKey(model, temperature, format_type, hardness, experiment, prompt)
+            key = TrialKey.from_metadata(metadata, format_type)
             if key not in format_consistency:
                 format_consistency[key] = {field: [] for field in treatment_fields}
 
@@ -201,9 +114,8 @@ def _compute_format_consistency(consolidated_dict, treatment_fields):
 
 @dataclass
 class _QualityDataContext:
-    """Context for building prompt data sections."""
-    quality_issues_output: dict
-    quality_issues_instances: dict
+    """Context for building prompt data sections (tables keyed by TrialKey)."""
+    quality: QualityContext
     format_consistency: dict
     format_style_counts: dict
     cleanup_rules_agg: dict
@@ -214,14 +126,12 @@ class _QualityDataContext:
 def _extract_quality_issues_for_prompt(trial_key, ctx):
     """Extract quality issues with sources for a prompt."""
     prompt_data = {}
-    issues = ctx.quality_issues_output.get(trial_key.model, {}).get(trial_key.temperature, {}).get(trial_key.format, {}).get(trial_key.format_hardness, {}).get(trial_key.experiment, {}).get(trial_key.prompt, {})
+    issues = ctx.quality.issues(trial_key)
     for issue_type in ctx.issue_types:
         raw_items = issues.get(issue_type, set())
         if raw_items:
-            items_with_source = []
-            for item in raw_items:
-                source = ctx.quality_issues_instances[trial_key.model][trial_key.temperature][trial_key.format][trial_key.format_hardness][trial_key.experiment][trial_key.prompt][issue_type].get(item, "unknown")
-                items_with_source.append({"instance": item, "source": source})
+            items_with_source = [{"instance": item, "source": ctx.quality.source(trial_key, issue_type, item, "unknown")}
+                                 for item in raw_items]
             # Case-insensitive, then by exact text so instances differing only in case
             # ("Cat", "cat") come out in the same order on every run (raw_items is a set).
             items_with_source.sort(key=lambda x: (x["instance"].lower(), x["instance"]))
@@ -250,14 +160,14 @@ def _compute_format_consistency_for_prompt(trial_key, prompt_data, ctx):
 
 def _extract_format_issues_for_prompt(trial_key, prompt_data, ctx):
     """Extract format style issues for a prompt."""
-    style_counts = ctx.format_style_counts.get(trial_key.model, {}).get(trial_key.temperature, {}).get(trial_key.format, {}).get(trial_key.format_hardness, {}).get(trial_key.experiment, {}).get(trial_key.prompt, {})
+    style_counts = ctx.format_style_counts.get(trial_key, {})
     if style_counts:
         prompt_data["formatIssues"] = dict(style_counts)
 
 
 def _extract_cleanup_rules_for_prompt(trial_key, prompt_data, ctx):
     """Extract cleanup rules for a prompt."""
-    rules_counter = ctx.cleanup_rules_agg.get(trial_key.model, {}).get(trial_key.temperature, {}).get(trial_key.format, {}).get(trial_key.format_hardness, {}).get(trial_key.experiment, {}).get(trial_key.prompt, {})
+    rules_counter = ctx.cleanup_rules_agg.get(trial_key, {})
     if rules_counter:
         prompt_data["cleanupRules"] = dict(sorted(rules_counter.items()))
 
@@ -271,12 +181,11 @@ def _build_prompt_data_section(trial_key, ctx):
     return prompt_data
 
 
-def _build_quality_issues_dict(trial_sets, format_consistency, format_style_counts, quality_issues_output,
-                                quality_issues_instances, cleanup_rules_agg, issue_types, treatment_fields):
+def _build_quality_issues_dict(trial_sets, format_consistency, format_style_counts, quality,
+                                cleanup_rules_agg, issue_types, treatment_fields):
     """Build quality_issues_dict from trial sets."""
     ctx = _QualityDataContext(
-        quality_issues_output=quality_issues_output,
-        quality_issues_instances=quality_issues_instances,
+        quality=quality,
         format_consistency=format_consistency,
         format_style_counts=format_style_counts,
         cleanup_rules_agg=cleanup_rules_agg,
@@ -307,13 +216,7 @@ def _group_trials_into_sets(trials):
     """
     sets_dict = {}
     for trial in trials:
-        model = abbreviate_model_name(trial.metadata.get("model", "unknown"))
-        temp = str(trial.metadata.get("temperature", "unknown"))
-        prompt = trial.metadata.get("prompt", "unknown")
-        hardness = trial.metadata.get("formatHardness", "unknown")
-        experiment = trial.metadata.get("experiment", "unknown")
-
-        key = TrialKey(model, temp, trial.format, hardness, experiment, prompt)
+        key = TrialKey.of_trial(trial)
         if key not in sets_dict:
             sets_dict[key] = TrialSet(key=key, trials=[])
         sets_dict[key].trials.append(trial)
@@ -344,11 +247,12 @@ def _initialize_issue_types_and_aggregations():
         "incomplete-response", "repetition-loop", "unbalanced-codefence",
         "json-bracketed-keys", "json-string-salvage",
     ]
-    quality_issues_output, quality_issues_instances = _make_issue_output_dicts(ISSUE_TYPES)
-    format_style_counts = _make_format_style_counts()
-    item_count_stats = defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: defaultdict(list)))))
-    cleanup_rules_agg = _make_cleanup_rules_agg()
-    return ISSUE_TYPES, quality_issues_output, quality_issues_instances, format_style_counts, item_count_stats, cleanup_rules_agg
+    # Flat tables keyed by TrialKey (item counts by ItemCountKey); see data_models.AggregationState.
+    quality = QualityContext(issue_types=frozenset(ISSUE_TYPES))
+    format_style_counts = defaultdict(Counter)
+    item_count_stats = defaultdict(list)
+    cleanup_rules_agg = defaultdict(Counter)
+    return ISSUE_TYPES, quality, format_style_counts, item_count_stats, cleanup_rules_agg
 
 
 def _build_format_aggregations():
@@ -359,12 +263,11 @@ def _build_format_aggregations():
             for name, issue_key in inconsistency_issue_formats().items()}
 
 
-def _create_aggregation_state(consolidated, quality_issues_output, quality_issues_instances, format_style_counts, item_count_stats, cleanup_rules_agg, format_aggs):
+def _create_aggregation_state(consolidated, quality, format_style_counts, item_count_stats, cleanup_rules_agg, format_aggs):
     """Create aggregation state object."""
     return AggregationState(
         consolidated=consolidated,
-        quality_issues_output=quality_issues_output,
-        quality_issues_instances=quality_issues_instances,
+        quality=quality,
         format_style_counts=format_style_counts,
         item_count_stats=item_count_stats,
         cleanup_rules_agg=cleanup_rules_agg,
@@ -393,9 +296,9 @@ def summarize_results(options):
 
     # Initialize data structures
     consolidated = defaultdict(list)
-    ISSUE_TYPES, quality_issues_output, quality_issues_instances, format_style_counts, item_count_stats, cleanup_rules_agg = _initialize_issue_types_and_aggregations()
+    ISSUE_TYPES, quality, format_style_counts, item_count_stats, cleanup_rules_agg = _initialize_issue_types_and_aggregations()
     format_aggs = _build_format_aggregations()
-    state = _create_aggregation_state(consolidated, quality_issues_output, quality_issues_instances, format_style_counts, item_count_stats, cleanup_rules_agg, format_aggs)
+    state = _create_aggregation_state(consolidated, quality, format_style_counts, item_count_stats, cleanup_rules_agg, format_aggs)
 
     # Display filter parameters
     filters_applied = _describe_active_filters(options)
@@ -415,8 +318,8 @@ def summarize_results(options):
     # Compute quality and consistency
     consolidated_dict = dict(consolidated)
     format_consistency, quality_issues_dict = _compute_quality_and_consistency(
-        consolidated_dict, trial_sets, state.format_aggs, state.quality_issues_output,
-        state.quality_issues_instances, state.format_style_counts, state.cleanup_rules_agg, ISSUE_TYPES)
+        consolidated_dict, trial_sets, state.format_aggs, state.quality,
+        state.format_style_counts, state.cleanup_rules_agg, ISSUE_TYPES)
 
     # Write results and reports
     quality_results = QualityAnalysisResults(
@@ -428,8 +331,7 @@ def summarize_results(options):
     return _write_results_and_reports(state, quality_results, report_options)
 
 
-def _compute_quality_and_consistency(consolidated_dict, trial_sets, format_aggs,
-                                     quality_issues_output, quality_issues_instances,
+def _compute_quality_and_consistency(consolidated_dict, trial_sets, format_aggs, quality_ctx,
                                      format_style_counts, cleanup_rules_agg, ISSUE_TYPES):
     """Compute cross-trial consistency flags and build quality issues dict.
     Returns (format_consistency, quality_issues_dict)."""
@@ -438,7 +340,6 @@ def _compute_quality_and_consistency(consolidated_dict, trial_sets, format_aggs,
     format_consistency = _compute_format_consistency(consolidated_dict, TREATMENT_FIELDS)
 
     # Compute cross-trial case inconsistency using trial sets.
-    quality_ctx = QualityContext(output=quality_issues_output, instances=quality_issues_instances)
     _flag_case_inconsistencies(trial_sets, quality_ctx)
 
     # Case-consistency detection is done with "case"/"consistentCase" now --
@@ -455,8 +356,8 @@ def _compute_quality_and_consistency(consolidated_dict, trial_sets, format_aggs,
 
     # Build quality_issues_dict from trial sets
     quality_issues_dict = _build_quality_issues_dict(
-        trial_sets, format_consistency, format_style_counts, quality_issues_output,
-        quality_issues_instances, cleanup_rules_agg, ISSUE_TYPES, TREATMENT_FIELDS)
+        trial_sets, format_consistency, format_style_counts, quality_ctx,
+        cleanup_rules_agg, ISSUE_TYPES, TREATMENT_FIELDS)
 
     return format_consistency, quality_issues_dict
 
@@ -472,8 +373,7 @@ def _write_results_and_reports(state, quality_results, options):
         # Print analysis report for all formats per model and temperature
         if options.analysis and options.verbose:
             try:
-                quality_ctx = QualityContext(output=state.quality_issues_output, instances=state.quality_issues_instances)
-                report_ctx = ReportContext(quality_ctx, quality_results.format_consistency, TREATMENT_FIELDS)
+                report_ctx = ReportContext(state.quality, quality_results.format_consistency, TREATMENT_FIELDS)
                 print_analysis_report(state.item_count_stats, quality_results.quality_issues_dict, report_ctx)
             except Exception as report_err:
                 click.echo(f"Warning: Could not generate full analysis report ({report_err})")

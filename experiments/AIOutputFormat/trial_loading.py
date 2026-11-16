@@ -13,7 +13,6 @@ from collections import Counter
 from typing import Optional, Tuple, List
 
 from call_records import trial_call_metadata
-from config import abbreviate_model_name
 from process_single_file import (
     extract_code_block, parse_filename_metadata, parse_cleanup_keys,
     detect_format_style, reorder_metadata, PARSERS, process_and_track,
@@ -21,7 +20,7 @@ from process_single_file import (
 )
 from format_registry import format_name, matches_format
 from parsing_common import strip_unbalanced_codefence
-from data_models import Trial, QualityContext, AggregationState, TrialKey
+from data_models import Trial, AggregationState, TrialKey, ItemCountKey
 from cli_helpers import matches_model_pattern
 from file_io import is_summary_file
 
@@ -115,45 +114,25 @@ def _is_txt1_leading_number_exception(issue_type, ext, instance):
     return bool(re.match(r'^\d+[\.\)\-\s]', instance))
 
 
-def _trial_key(trial):
-    """Build the TrialKey identifying a Trial from its metadata."""
-    return TrialKey(
-        trial.metadata.get("model", "unknown"),
-        str(trial.metadata.get("temperature", "unknown")),
-        trial.format,
-        trial.metadata.get("formatHardness", "unknown"),
-        trial.metadata.get("experiment", "unknown"),
-        trial.metadata.get("prompt", "unknown")
-    )
-
-
 def _track_item_level_issues(item_issues, issue_type, trial, quality_ctx):
     """Track a single item-level quality issue."""
-    trial_key = _trial_key(trial)
     instance = item_issues.get(issue_type)
     if not instance or _is_txt1_leading_number_exception(issue_type, trial.extension, instance):
         return
-    quality_ctx.output[trial_key.model][trial_key.temperature][trial_key.format][trial_key.format_hardness][trial_key.experiment][trial_key.prompt][issue_type].add(instance)
-    if instance not in quality_ctx.instances[trial_key.model][trial_key.temperature][trial_key.format][trial_key.format_hardness][trial_key.experiment][trial_key.prompt][issue_type]:
-        quality_ctx.instances[trial_key.model][trial_key.temperature][trial_key.format][trial_key.format_hardness][trial_key.experiment][trial_key.prompt][issue_type][instance] = trial.filename
+    quality_ctx.record(TrialKey.of_trial(trial), issue_type, instance, trial.filename)
 
 
 def _track_repeated_sequence_issue(item_issues, trial, quality_ctx):
     """Track repeated_sequence issue using filename as instance."""
-    trial_key = _trial_key(trial)
     if item_issues.get("repeated_sequence"):
-        quality_ctx.output[trial_key.model][trial_key.temperature][trial_key.format][trial_key.format_hardness][trial_key.experiment][trial_key.prompt]["repeated_sequence"].add(trial.filename)
-        if trial.filename not in quality_ctx.instances[trial_key.model][trial_key.temperature][trial_key.format][trial_key.format_hardness][trial_key.experiment][trial_key.prompt]["repeated_sequence"]:
-            quality_ctx.instances[trial_key.model][trial_key.temperature][trial_key.format][trial_key.format_hardness][trial_key.experiment][trial_key.prompt]["repeated_sequence"][trial.filename] = trial.filename
+        quality_ctx.record(TrialKey.of_trial(trial), "repeated_sequence", trial.filename, trial.filename)
 
 
 def _track_format_level_issues(format_issues, trial, quality_ctx):
     """Track format-level quality issues from metadata."""
-    trial_key = _trial_key(trial)
+    trial_key = TrialKey.of_trial(trial)
     for fs_label in format_issues:
-        quality_ctx.output[trial_key.model][trial_key.temperature][trial_key.format][trial_key.format_hardness][trial_key.experiment][trial_key.prompt][fs_label].add(trial.filename)
-        if trial.filename not in quality_ctx.instances[trial_key.model][trial_key.temperature][trial_key.format][trial_key.format_hardness][trial_key.experiment][trial_key.prompt][fs_label]:
-            quality_ctx.instances[trial_key.model][trial_key.temperature][trial_key.format][trial_key.format_hardness][trial_key.experiment][trial_key.prompt][fs_label][trial.filename] = trial.filename
+        quality_ctx.record(trial_key, fs_label, trial.filename, trial.filename)
 
 
 def _track_item_quality_issues(trial, quality_ctx):
@@ -324,16 +303,12 @@ def _finish_metadata(metadata: dict, call_metadata: Optional[dict], content: str
 
 
 def update_aggregations_from_trial(trial: Trial, state: AggregationState) -> None:
-    """Update all aggregation dicts from a Trial."""
-    model_name = abbreviate_model_name(trial.metadata.get("model", "unknown"))
-    temp_value = trial.metadata.get("temperature", "unknown")
-    prompt_name = trial.metadata.get("prompt", "unknown")
-    hardness_value = trial.metadata.get("formatHardness", "unknown")
-    experiment_value = trial.metadata.get("experiment", "unknown")
+    """Update all aggregation dicts from a Trial (each keyed by the trial's TrialKey)."""
+    trial_key = TrialKey.of_trial(trial)
 
     # Track cleanup rules
     for rule_name in trial.metadata.get("cleanup", {}).keys():
-        state.cleanup_rules_agg[model_name][str(temp_value)][trial.format][hardness_value][experiment_value][prompt_name][rule_name] += 1
+        state.cleanup_rules_agg[trial_key][rule_name] += 1
 
     # Note: "case" is deliberately left in trial.metadata here, not stripped --
     # TrialSet.detect_case_inconsistencies() reads it later, after every trial in
@@ -342,16 +317,16 @@ def update_aggregations_from_trial(trial: Trial, state: AggregationState) -> Non
     # once detection no longer needs it.
 
     # Track format styles
-    state.format_style_counts[model_name][str(temp_value)][trial.format][hardness_value][experiment_value][prompt_name][trial.metadata.get("formatStyle", "unknown")] += 1
+    style_counts = state.format_style_counts[trial_key]
+    style_counts[trial.metadata.get("formatStyle", "unknown")] += 1
     for fs_label in trial.metadata.get("formatIssues", []):
-        state.format_style_counts[model_name][str(temp_value)][trial.format][hardness_value][experiment_value][prompt_name][fs_label] += 1
+        style_counts[fs_label] += 1
 
     # Track quality issues
-    quality_ctx = QualityContext(output=state.quality_issues_output, instances=state.quality_issues_instances)
-    _track_item_quality_issues(trial, quality_ctx)
+    _track_item_quality_issues(trial, state.quality)
 
-    # Track item counts
-    state.item_count_stats[model_name][str(temp_value)][trial.format][hardness_value][experiment_value].append(len(trial.items))
+    # Track item counts (grouped across prompts)
+    state.item_count_stats[ItemCountKey.of(trial_key)].append(len(trial.items))
 
     # Add to consolidated
     state.consolidated[trial.extension].append({
