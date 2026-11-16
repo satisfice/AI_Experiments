@@ -110,17 +110,30 @@ Use `color_picker.py` to interactively assign or randomize colors instead of edi
 
 ### Output Formats
 
-Edit `formats.json` to configure output formats. Each format specifies an extension and two format instructions, one per hardness (see `--format-hardness`):
+Edit `formats.json` to configure output formats. It holds every per-format fact; `format_registry.py` reads it, and summarize.py, the trial loader, format detection and generate_report.py all ask `format_registry.py` (since 2026-11-16; before, each kept its own hand-typed copy). Each format, keyed by the name used with `-f`, gives:
 
 ```json
 {
-  "txt": {
-    "extension": "txt",
-    "soft": "Return the results in plain text format.",
-    "hard": "Return the results in plain text format. Put each item, uncapitalized, on its own line. ..."
+  "yml": {
+    "extension": "yml",
+    "aliases": ["yaml"],
+    "name": "YAML",
+    "label": "YAML",
+    "color": "#9467bd",
+    "inconsistency_issue": "inconsistent_yaml_format",
+    "soft": "Return the results in YAML format.",
+    "hard": "Return the results in YAML format. Make each item a list item, ..."
   }
 }
 ```
+
+- `extension`: the output file's extension. `aliases` (optional): other extensions read as this format.
+- `name`: the format's name in results (`format` in `results.json`, trial sets, set reports).
+- `label`: how reports show it ("Numbered Text"). `color`: its colour in report charts.
+- `inconsistency_issue`: the quality-issue key recorded when a trial set's files follow the format's rules inconsistently, or `null` if none is checked (text). A set with that issue has `consistentFormat: false`. Summaries made before 2026-11-16 ignored the issue for CSV and numberedText sets, so they could report those sets as consistent when they were not; summarize again to correct them.
+- `soft`, `hard`: the format instruction added to the prompt, one per hardness (see `--format-hardness`).
+
+`format_registry.py` stops with a message naming the format if a field is missing or two formats claim the same extension or name. `tests/test_format_registry.py` fails if a format has no parser or style detector, or a parser has no format. A new format therefore needs its entry here, a parser (`PARSERS` in `process_single_file.py`) and a style detector (`_FORMAT_VALIDATORS` in `format_detection.py`).
 
 The hard instructions were revised on 2026-11-12. Hard-hardness outputs written before then used the earlier wording, so do not pool them with later hard outputs; start a new experiment name for runs with the new wording. Changes:
 
@@ -362,7 +375,7 @@ For example, `animals_2611_20261109181500_results.json`. Summary files from befo
 - `--filter TEXT`: Filter files by string in filename (legacy)
 - `--model TEXT`: Filter to include ONLY this model
 - `-x, --exclude-model TEXT`: Exclude models by pattern (supports wildcards: `gpt*`, `*llama*`; can specify multiple times)
-- `--format TEXT`: Filter by file format
+- `--format TEXT`: Filter by file format: the format's key, name, label or extension, in any case (`yaml`, `YAML`, `yml`; `numberedtext`, `txt1`). Before 2026-11-16 names had to match case exactly, so `--format yaml` and `--format numberedtext` found nothing.
 - `-e, --experiment TEXT`: Filter by experiment name
 - `--timestamp TEXT`: Filter by timestamp
 - `--temperature FLOAT`: Filter by temperature
@@ -794,6 +807,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 
 `tests/test_item_cleanup.py` checks the Strip-Invisible-Characters rule, on its own and within `process_and_track`.
 
+`tests/test_format_registry.py` checks `formats.json` and `format_registry.py`: every format has a parser and a style detector and every parser a format, the `.yaml` alias, every format name used by code tables (style detectors, codefenced formats, set_report exceptions) exists, a missing field or shared extension is reported, lookups ignore case with one fallback (`unknown`), the `--format` filter accepts a key, name, label or extension, generate_report's extensions, labels and colours, and that a format-rule inconsistency makes a trial set inconsistent for every checked format (CSV and numberedText included).
+
 `tests/test_set_report.py` checks `set_report.py`: rule grouping (including the `.txt1` exception and the fallback for unlisted tags), rule tallies, the clean-trial test, ranking with ties, the measures, loading and report assembly.
 
 `tests/test_markdown_style.py` checks markdown style detection (single-kind, mixed and code-fenced responses). `tests/test_item_cleanup.py` also checks the item counts recorded by `Lowercase`, the markdown rules and the stray-tag/blockquote rules.
@@ -814,6 +829,7 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 - `summarize.py`: Parser for output files, consolidates results into JSON with quality analysis
 - `file_io.py`: Writes summarize.py's summary files, and names and finds them (`<experiment|all>_<stamp>_` prefix, newest-file lookup used by `generate_report.py` and the `results_to_*.py` scripts)
 - `process_single_file.py`: Orchestrates single-file parsing (format detection, per-format parser dispatch via `PARSERS`, item cleanup/quality pipeline, filename metadata extraction)
+- `format_registry.py`: Every per-format fact (extension, aliases, name, label, colour, inconsistency issue), read from `formats.json` and checked on load; lookups by extension or name ignore case
 - `format_detection.py`: Detects a file's intended format from its extension and validates/detects its actual content style
 - `json_parser.py`, `csv_parser.py`, `yaml_parser.py`, `html_parser.py`, `text_parser.py`, `markdown_parser.py`: Format-specific item extraction, one module per output format
 - `parsing_common.py`: Parsing helpers shared by two or more format parsers (nested-list flattening, single-row/one-per-line extraction)
@@ -835,4 +851,4 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 - `query_models.py`: Quick model query tool for Ollama and configured shortcuts
 - `analyze_isolation.py`: Developer diagnostic script; analyzes `experiment.py` for state carryover risks
 - `models.json`: JSON configuration file with model shortcuts, colors, and provider settings
-- `formats.json`: JSON configuration for output formats
+- `formats.json`: The output formats: every per-format fact and the format instructions (see "Output Formats")

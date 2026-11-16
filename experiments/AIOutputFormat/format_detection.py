@@ -11,17 +11,8 @@ extracting items are different responsibilities."""
 
 import re
 
-# Map file extensions to format types
-FORMAT_MAP = {
-    '.txt': 'text',
-    '.txt1': 'numberedText',
-    '.json': 'JSON',
-    '.yml': 'YAML',
-    '.yaml': 'YAML',
-    '.html': 'HTML',
-    '.csv': 'CSV',
-    '.md': 'markdown',
-}
+# Which format an extension is (and the format names) comes from formats.json via format_registry.
+from format_registry import format_name
 
 # Matches a numbered list prefix: digits followed by . ) : or -
 _NUMBERED_LINE_RE = re.compile(r'^\d+[.):\-]')
@@ -56,8 +47,9 @@ def _codefence_inner(content_stripped):
 # ── Public entry point ────────────────────────────────────────────────────────
 
 def detect_intended_format(ext):
-    """Return the expected format name for the given extension (from FORMAT_MAP)."""
-    return FORMAT_MAP.get(ext, 'unknown')
+    """Return the expected format name for the given extension (from formats.json; any case);
+    'unknown' if no format claims it."""
+    return format_name(ext)
 
 
 # ── Per-format style detectors ────────────────────────────────────────────────

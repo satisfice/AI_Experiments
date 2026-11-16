@@ -14,48 +14,8 @@ from config import abbreviate_model_name, get_model_color, model_supports_temper
 from data_models import TrialKey, DEFAULT_TARGET_DIR
 from file_io import RESULTS_FILENAME, QUALITY_FILENAME, companion_path, find_results_file
 from utils import format_error, print_error, detect_preamble_leak
-
-# Color palette for formats (normalized to lowercase for matching)
-FORMAT_COLORS = {
-    'text': '#1f77b4',         # blue
-    'json': '#ff7f0e',         # orange
-    'numberedtext': '#2ca02c', # green
-    'markdown': '#d62728',     # red
-    'yaml': '#9467bd',         # purple
-    'html': '#8c564b',         # brown
-    'csv': '#e377c2',          # pink
-}
-
-# Map from data format names to filename extensions
-FORMAT_TO_EXTENSION = {
-    'text': 'txt',
-    'numberedtext': 'txt1',
-    'markdown': 'md',
-    'json': 'json',
-    'yaml': 'yml',
-    'csv': 'csv',
-    'html': 'html',
-    # Case-insensitive variants
-    'Text': 'txt',
-    'NumberedText': 'txt1',
-    'Markdown': 'md',
-    'JSON': 'json',
-    'YAML': 'yml',
-    'CSV': 'csv',
-    'HTML': 'html',
-}
-
-# Map from short format names to proper display names for inconsistent format issues
-FORMAT_SHORT_TO_DISPLAY = {
-    'md': 'Markdown',
-    'json': 'JSON',
-    'html': 'HTML',
-    'yml': 'YAML',
-    'yaml': 'YAML',
-    'csv': 'CSV',
-    'txt': 'Text',
-    'txt1': 'Numbered Text',
-}
+# Format colours, extensions and display labels come from formats.json (format_registry).
+from format_registry import format_color, format_for_issue, format_named
 
 
 _REPORT_HEAD_AND_CSS = """<!DOCTYPE html>
@@ -1029,10 +989,10 @@ def _build_report_footer(x_items_display, trial_key_y_values, max_y, plot_config
 
 
 def get_file_extension(format_name):
-    """Convert data format name to filename extension."""
-    # Try exact match first, then try lowercase, then return lowercase as fallback
-    format_lower = format_name.lower()
-    return FORMAT_TO_EXTENSION.get(format_name, FORMAT_TO_EXTENSION.get(format_lower, format_lower))
+    """Convert data format name (any case) to filename extension; an unknown name is
+    returned lowercased."""
+    fmt = format_named(format_name)
+    return fmt.extension if fmt else format_name.lower()
 
 
 def hsl_to_rgb(h, s, l):
@@ -1236,10 +1196,11 @@ def _labels_for_issue_key(key, value):
         return [f"Parsing failed completely for {entry['instance']}"
                 for entry in sorted(value, key=lambda e: e.get("instance", ""))]
     if key.startswith("inconsistent_"):
-        # Extract format name from key (e.g., "inconsistent_md_format" -> "md")
-        format_abbrev = key.replace('inconsistent_', '').replace('_format', '')
-        format_display = FORMAT_SHORT_TO_DISPLAY.get(format_abbrev, format_abbrev.title())
-        return [f"Inconsistent {format_display}"]
+        # The format's label from formats.json (e.g., "inconsistent_md_format" -> "Markdown")
+        # (inconsistent_case and any other key: "inconsistent_case" -> "Case")
+        fmt = format_for_issue(key)
+        display = fmt.label if fmt else key.replace('inconsistent_', '').replace('_format', '').title()
+        return [f"Inconsistent {display}"]
     label = key.replace('_', ' ').title()
     trial_str = _trial_numbers_str(value)
     return [f"{label} {trial_str}".strip() if trial_str else label]
@@ -1372,7 +1333,7 @@ def _generate_trial_key_figures(trial_key_info, x_items, x_items_display, max_y)
             data=[go.Bar(
                 x=x_items_display,
                 y=y_values,
-                marker=dict(color=FORMAT_COLORS.get(trial_key.format.lower(), '#636363')),
+                marker=dict(color=format_color(trial_key.format)),
                 hovertemplate='<b>%{x}</b><br>Count: %{y}<extra></extra>',
             )]
         )
@@ -1449,8 +1410,8 @@ def _build_filter_checkboxes_html(filter_values: FilterValues, format_hardness_v
 
     # Add format checkboxes with format-specific colors
     for fmt in filter_values.formats:
-        format_color = FORMAT_COLORS.get(fmt.lower(), '#636363')
-        html_content += f'                <div class="filter-item"><input type="checkbox" id="filter-format-{fmt}" class="format-filter" value="{fmt}" checked style="border-color: {format_color};" data-format="{fmt}" data-color="{format_color}"><label for="filter-format-{fmt}">{fmt}</label></div>\n'
+        fmt_color = format_color(fmt)
+        html_content += f'                <div class="filter-item"><input type="checkbox" id="filter-format-{fmt}" class="format-filter" value="{fmt}" checked style="border-color: {fmt_color};" data-format="{fmt}" data-color="{fmt_color}"><label for="filter-format-{fmt}">{fmt}</label></div>\n'
 
     # Add Aggregated as a format option
     html_content += '                <div class="filter-item"><input type="checkbox" id="filter-format-aggregated" class="format-filter agg-toggle" value="aggregated" checked data-format="aggregated"><label for="filter-format-aggregated">Aggregated</label></div>\n'
@@ -1593,7 +1554,7 @@ def _run_date_from_filenames(filenames):
     return f"{ts[:4]}-{ts[4:6]}-{ts[6:8]} {ts[8:10]}:{ts[10:12]}"
 
 
-def _build_item_counts_button(info, trial_key, format_color, model_base_color):
+def _build_item_counts_button(info, trial_key, fmt_color, model_base_color):
     """Build the 'Show Item Counts' button, embedding per-trial data as JSON
     for the client-side histogram popup."""
     _tc_counts = info["per_trial_counts"]
@@ -1604,7 +1565,7 @@ def _build_item_counts_button(info, trial_key, format_color, model_base_color):
     _tc_json_escaped = html_mod.escape(json.dumps({
         "trials": _tc_trials,
         "counts": _tc_counts,
-        "barColor": format_color,
+        "barColor": fmt_color,
         "borderColor": model_base_color,
         "subtitle": _tc_subtitle,
     }))
@@ -1668,7 +1629,7 @@ def _build_plot_section_html(trial_key, trial_key_info, figures_html, quality_da
     min_items = info["min_items"]
 
     # Get colors
-    format_color = FORMAT_COLORS.get(fmt.lower(), '#636363')
+    fmt_color = format_color(fmt)
     model_base_color = get_model_color(model)
     background_color = adjust_color_by_temperature(model_base_color, temp, model)
 
@@ -1679,7 +1640,7 @@ def _build_plot_section_html(trial_key, trial_key_info, figures_html, quality_da
 
     quality_indicator = _build_cleanup_indicator(quality_data, trial_key)
     load_set_button = _build_load_set_button(info, trial_key)
-    item_counts_button = _build_item_counts_button(info, trial_key, format_color, model_base_color)
+    item_counts_button = _build_item_counts_button(info, trial_key, fmt_color, model_base_color)
     _prompt_tooltip_attr = _build_prompt_tooltip_attr(trial_key, prompt_texts, format_prompts)
     _hardness_tooltip_attr = _build_hardness_tooltip_attr(trial_key)
 
@@ -1690,7 +1651,7 @@ def _build_plot_section_html(trial_key, trial_key_info, figures_html, quality_da
     title_html = (
         f'Experiment: <span style="color: #333;">{exp}</span> | '
         f'Prompt: <span style="color: #333;"{_prompt_tooltip_attr}>{prompt}</span> | '
-        f'Format: <span style="color: {format_color}; font-weight: bold;"{_hardness_tooltip_attr}>{fmt} ({format_hardness})</span> | '
+        f'Format: <span style="color: {fmt_color}; font-weight: bold;"{_hardness_tooltip_attr}>{fmt} ({format_hardness})</span> | '
         f'Model: <span style="color: {model_base_color}; font-weight: bold;">{abbreviate_model_name(model)}</span> | '
         f'Temperature: <span style="color: {background_color}; font-weight: bold;">{temp}</span><br>'
         f'Trials: {trial_count} | Min: {min_items} | Max: {max_items} | Mean: {avg_per_trial:.1f} | StDev: {stdev_text} | '

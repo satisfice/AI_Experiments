@@ -696,3 +696,20 @@ USER: Add the .gitignore to the fork's master. After James has accepted the pull
 
 CLAUDE: .gitignore (bytecode caches, egg-info/build/dist, virtual environments) on the fork's master (34f7853), merged into aioutputformat (ec8b0cf); both pushed. The clone shows no untracked files. __pycache__/logged_requests.cpython-313.pyc stays tracked (committed upstream before the .gitignore).
 Answered: yes, after the merge the fork's master can be synced with James's master and AIOutputFormat can use it; aioutputformat then retires.
+
+USER: In summarize.py, does it make sense to include file formats in the FORMAT_MAP structure? What bugs could be triggered by this?
+
+CLAUDE: The extension -> format-name lookup is needed, but summarize.py redefined an imported copy, and the same per-format facts were hand-typed in about eight tables across four modules, none derived from formats.json. Listed bugs: shadow copy drift; two fallbacks for unknown extensions; CSV/numberedText consistentFormat apparently never false; --format case/alias mismatch (yaml, numberedtext); uppercase extensions (later found not reachable in summarize: the extension is lowercased first); display names spelled four ways.
+
+USER: Go ahead with the full fix. Create a detailed entry in claude_errors.log, describing the issues, and noting that this has drifted out of control over time.
+
+CLAUDE: Done.
+- Committed the user's pending one-line summarize.py edit first (1263234).
+- formats.json: new fields name, label, color, inconsistency_issue, aliases (["yaml"] for yml).
+- New format_registry.py: reads and checks formats.json (missing field, shared extension or name stop with the format named); FORMAT_MAP, format_name (one fallback "unknown"), format_for_extension, format_named, matches_format, inconsistency_issue_formats, format_for_issue, format_color; lookups ignore case.
+- summarize.py: copies of FORMAT_MAP, _NUMBERED_LINE_RE, _CODEFENCED_FORMATS deleted; inconsistency table, _build_format_aggregations and ISSUE_TYPES's inconsistency keys from the registry (fixes CSV/numberedText consistentFormat; key order in _quality.json now follows formats.json).
+- trial_loading.py: --format filter via matches_format; format names via format_name. format_detection.py and generate_report.py (colours, extensions, labels) use the registry.
+- Git history: CSV/numberedText checking was added in 2d18525 (2026-08-17) without the consistentFormat table, so summaries since then overstate consistency for those formats.
+- tests/test_format_registry.py: 11 tests (parser/detector coverage both ways, names used by code tables, alias, load errors, lookups, filter, report labels/colours, consistentFormat for every checked format). 117 tests pass. CodeScene: no score dropped; format_registry.py 10.
+- README: formats.json fields, --format filter, file and test lists, note to re-summarize for CSV/numberedText consistency. claude_errors.log: Design Drift entry.
+- Pending: before/after summarize comparison on chch1; MongoDB is stopped and starting it needs administrator rights.

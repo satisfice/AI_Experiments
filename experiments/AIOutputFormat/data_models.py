@@ -77,7 +77,7 @@ class IssueDisplaySpec(NamedTuple):
 class Trial:
     """Represents a single trial (result file) with its parsed content and metadata."""
     filename: str           # e.g., "202602061922-animals-animals_hard-gpt4-0.7-01.json"
-    format: str             # e.g., "JSON" (from FORMAT_MAP)
+    format: str             # e.g., "JSON" (format name from formats.json; format_registry.format_name)
     extension: str          # e.g., ".json"
     items: list             # Parsed items from file, after cleanup (what results.json holds)
     metadata: dict          # All metadata including model, temperature, prompt, etc.

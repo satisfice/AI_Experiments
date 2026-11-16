@@ -13,7 +13,7 @@ from pathlib import Path
 
 from utils import detect_preamble_leak, format_timestamp, is_standard_filename
 
-from format_detection import FORMAT_MAP, detect_intended_format, detect_format_style
+from format_detection import detect_intended_format, detect_format_style
 from item_quality import (
     extract_first_alpha_string,
     detect_leading_punctuation,

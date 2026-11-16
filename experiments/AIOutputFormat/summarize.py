@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 
 import json
-import re
 import sys
 import click
 from dataclasses import dataclass
@@ -15,9 +14,10 @@ from utils import format_error, calculate_statistics
 from process_single_file import (
     trim_items, is_alphabetical_order, process_and_track,
     extract_code_block, parse_filename_metadata, parse_cleanup_keys,
-    detect_format_style, detect_intended_format, reorder_metadata, FORMAT_MAP, PARSERS,
+    detect_format_style, detect_intended_format, reorder_metadata, PARSERS,
     extract_first_alpha_string
 )
+from format_registry import format_name, inconsistency_issue_formats
 from cli_helpers import (
     parse_selection_input, validate_selection_indices,
     extract_selection_from_indices, collect_available_values,
@@ -38,25 +38,6 @@ from data_models import (
     TrialKey, QualityContext, Trial, TrialSet, AggregationState,
     QualityAnalysisResults, ReportOptions, ReportContext, SummarizeFilters, DEFAULT_TARGET_DIR
 )
-
-# Map file extensions to format types
-FORMAT_MAP = {
-    '.txt': 'text',
-    '.txt1': 'numberedText',
-    '.json': 'JSON',
-    '.yml': 'YAML',
-    '.yaml': 'YAML',
-    '.html': 'HTML',
-    '.csv': 'CSV',
-    '.md': 'markdown',
-}
-
-
-# Matches a numbered list prefix: digits followed by . ) : or -
-_NUMBERED_LINE_RE = re.compile(r'^\d+[.):\-]')
-
-# Formats whose content may be wrapped in markdown codefences (``` ... ```)
-_CODEFENCED_FORMATS = frozenset({'JSON', 'HTML', 'CSV', 'YAML'})
 
 
 # ── Shared low-level helpers ──────────────────────────────────────────────────
@@ -199,7 +180,7 @@ def _compute_format_consistency(consolidated_dict, treatment_fields):
     Returns {TrialKey: {field: [values]}}."""
     format_consistency = {}
     for ext, entries in consolidated_dict.items():
-        format_type = FORMAT_MAP.get(ext, ext)
+        format_type = format_name(ext)
         for entry in entries:
             metadata = entry["metadata"]
             prompt = metadata.get("prompt", "unknown")
@@ -251,12 +232,9 @@ def _compute_format_consistency_for_prompt(trial_key, prompt_data, ctx):
     fc = ctx.format_consistency.get(trial_key, {})
     has_format_inconsistency = False
 
-    inconsistency_issue_types = {
-        "markdown": "inconsistent_md_format",
-        "HTML": "inconsistent_html_format",
-        "JSON": "inconsistent_json_format",
-        "YAML": "inconsistent_yaml_format",
-    }
+    # Every format with an inconsistency_issue in formats.json (before 2026-11-16 this table
+    # was typed here and left out CSV and numberedText, so their sets were always "consistent").
+    inconsistency_issue_types = inconsistency_issue_formats()
     if trial_key.format in inconsistency_issue_types:
         inconsistency_type = inconsistency_issue_types[trial_key.format]
         has_format_inconsistency = inconsistency_type in prompt_data and bool(prompt_data[inconsistency_type])
@@ -352,8 +330,9 @@ def _initialize_issue_types_and_aggregations():
         "single-span-tag",
         "numbered-items-in-tags", "repeated-json-keys", "non-western-characters",
         "comma-separated", "txt1-no-numbers", "html_no_markup", "invalid-html-tags", "pointy-bracket-wrapping",
-        "inconsistent_case", "inconsistent_md_format", "inconsistent_html_format",
-        "inconsistent_json_format", "inconsistent_yaml_format", "inconsistent_csv_format", "inconsistent_txt1_format",
+        "inconsistent_case",
+        # One per format whose rule consistency is checked, in formats.json order
+        *inconsistency_issue_formats().values(),
         "parse-failed", "json-truncated", "stray-html-markup", "blockquote-markup",
         "Markdown-Cleanup-Partially-Bold-Line", "Markdown-Cleanup-Partially-Italic-Star-Line",
         "Markdown-Cleanup-Partially-Italic-Underscore-Line",
@@ -372,16 +351,10 @@ def _initialize_issue_types_and_aggregations():
 
 def _build_format_aggregations():
     """Build the format-to-(label, issue_key) mapping used to drive
-    format-rule-inconsistency detection over TrialSets, one extension at a time."""
-    return {
-        '.md': {'label': 'markdown', 'issue_key': 'inconsistent_md_format'},
-        '.html': {'label': 'HTML', 'issue_key': 'inconsistent_html_format'},
-        '.json': {'label': 'JSON', 'issue_key': 'inconsistent_json_format'},
-        '.yml': {'label': 'YAML', 'issue_key': 'inconsistent_yaml_format'},
-        '.yaml': {'label': 'YAML', 'issue_key': 'inconsistent_yaml_format'},
-        '.csv': {'label': 'CSV', 'issue_key': 'inconsistent_csv_format'},
-        '.txt1': {'label': 'numberedText', 'issue_key': 'inconsistent_txt1_format'},
-    }
+    format-rule-inconsistency detection over TrialSets, one format at a time (from
+    formats.json; 'label' is the format name trial sets carry)."""
+    return {name: {'label': name, 'issue_key': issue_key}
+            for name, issue_key in inconsistency_issue_formats().items()}
 
 
 def _create_aggregation_state(consolidated, quality_issues_output, quality_issues_instances, format_style_counts, item_count_stats, cleanup_rules_agg, format_aggs):
@@ -474,7 +447,7 @@ def _compute_quality_and_consistency(consolidated_dict, trial_sets, format_aggs,
             trial.metadata.pop("consistentCase", None)
 
     # Detect format rule inconsistencies for each format using trial sets.
-    for ext, fmt_meta in format_aggs.items():
+    for fmt_meta in format_aggs.values():
         _flag_format_inconsistencies(trial_sets, quality_ctx,
                                       fmt_meta['label'], fmt_meta['issue_key'])
 

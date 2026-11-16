@@ -16,9 +16,10 @@ from call_records import trial_call_metadata
 from config import abbreviate_model_name
 from process_single_file import (
     extract_code_block, parse_filename_metadata, parse_cleanup_keys,
-    detect_format_style, reorder_metadata, FORMAT_MAP, PARSERS, process_and_track,
+    detect_format_style, reorder_metadata, PARSERS, process_and_track,
     is_standard_filename
 )
+from format_registry import format_name, matches_format
 from parsing_common import strip_unbalanced_codefence
 from data_models import Trial, QualityContext, AggregationState, TrialKey
 from cli_helpers import matches_model_pattern
@@ -27,17 +28,6 @@ from file_io import is_summary_file
 # Result files are read from options.target_dir (results/ unless summarize.py -t is given).
 SKIP_EXTENSIONS = {".xlsx", ".log"}
 SKIP_PATTERNS = {"spreadsheet.csv"}  # besides summary files (file_io.is_summary_file)
-
-
-def _matches_format_type(ext, format_type):
-    """Check if file extension matches requested format type."""
-    if not format_type:
-        return True
-    if ext.lstrip('.').lower() == format_type.lower():
-        return True
-    if FORMAT_MAP.get(ext) == format_type:
-        return True
-    return False
 
 
 def _is_output_file_name(name):
@@ -53,7 +43,7 @@ def _should_attempt_result_file(file_path, filename_filter, format_type):
     if filename_filter and filename_filter not in file_path.name:
         return None
     ext = file_path.suffix.lower()
-    if not ext or not _matches_format_type(ext, format_type):
+    if not ext or not matches_format(ext, format_type):
         return None
     return ext
 
@@ -208,7 +198,7 @@ def create_trial_from_file(
         return None, None  # Filtered by metadata
     metadata = _finish_metadata(metadata, call_metadata, content)
 
-    format_type = FORMAT_MAP.get(ext, ext)
+    format_type = format_name(ext)
     trial = Trial(
         filename=file_path.name,
         format=format_type,
@@ -312,7 +302,7 @@ def _parse_and_build_file_metadata(
     metadata.update(processing)
     if had_codeblock:
         metadata["codeblock"] = True
-    metadata["format"] = FORMAT_MAP.get(ext, "unknown")
+    metadata["format"] = format_name(ext)
     metadata["formatStyle"] = detect_format_style(content, ext)
 
     # Merge cleanup and quality issue metadata
