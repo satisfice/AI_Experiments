@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional
 
 from config import abbreviate_model_name, summary_model_keys
+from issue_registry import normalize_issue_keys, normalize_issue_list
 from file_io import QUALITY_FILENAME, companion_path, find_results_file
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -220,6 +221,7 @@ def load_sets(results: dict, quality: dict, experiment: str) -> Dict[SetKey, Tri
         for trial in entries:
             if trial["metadata"].get("experiment") != experiment:
                 continue
+            _normalize_trial_issues(trial)
             key = set_key_for(trial)
             sets.setdefault(key, TrialSet(key)).trials.append(trial)
     for key, trial_set in sets.items():
@@ -229,13 +231,30 @@ def load_sets(results: dict, quality: dict, experiment: str) -> Dict[SetKey, Tri
 
 def _set_quality(quality: dict, key: SetKey, trial_set: "TrialSet", experiment: str) -> dict:
     """The set's _quality.json entry under the current model key, or under the form that
-    summaries written before 2026-11-16 use (config.summary_model_keys)."""
+    summaries written before 2026-11-16 use (config.summary_model_keys), with old issue keys
+    translated (issue_registry)."""
     full_model = trial_set.trials[0]["metadata"].get("model", "unknown")
     for model_key in summary_model_keys(full_model):
         entry = lookup_quality(quality, key._replace(model=model_key), experiment)
         if entry:
-            return entry
+            return _normalize_quality_entry(entry)
     return {}
+
+
+def _normalize_quality_entry(entry: dict) -> dict:
+    """A _quality.json set entry with issue keys in their current (kebab-case) form, including
+    those counted under formatIssues."""
+    normalized = normalize_issue_keys(entry)
+    if isinstance(normalized.get("formatIssues"), dict):
+        normalized["formatIssues"] = normalize_issue_keys(normalized["formatIssues"])
+    return normalized
+
+
+def _normalize_trial_issues(trial: dict) -> None:
+    """Translate old issue keys in a trial's formatIssues (results files before 2026-11-16)."""
+    meta = trial["metadata"]
+    if meta.get("formatIssues"):
+        meta["formatIssues"] = normalize_issue_list(meta["formatIssues"])
 
 
 def load_reference(path: Path) -> Optional[set]:

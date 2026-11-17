@@ -43,10 +43,10 @@ class QualityInstanceOrderTests(unittest.TestCase):
         key = TrialKey("m", "None", "JSON", "soft", "exp", "animals")
         quality = QualityContext()
         for item in raw_items:
-            quality.record(key, "inconsistent_case", item, "f")
-        ctx = SimpleNamespace(quality=quality, issue_types=["inconsistent_case"])
+            quality.record(key, "inconsistent-case", item, "f")
+        ctx = SimpleNamespace(quality=quality, issue_types=["inconsistent-case"])
         data = summarize._extract_quality_issues_for_prompt(key, ctx)
-        return [entry["instance"] for entry in data["inconsistent_case"]]
+        return [entry["instance"] for entry in data["inconsistent-case"]]
 
     def test_case_variants_in_fixed_order(self):
         items = ["cat", "Dog", "Cat", "CAT"]

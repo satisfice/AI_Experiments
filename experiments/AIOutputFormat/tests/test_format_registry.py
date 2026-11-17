@@ -82,9 +82,9 @@ class LookupTests(unittest.TestCase):
         self.assertEqual(["txt1", "txt1", "yml", "md", "xml"],
                          [generate_report.get_file_extension(n) for n in ("numberedText", "NumberedText",
                                                                           "YAML", "markdown", "XML")])
-        self.assertEqual(["Inconsistent Numbered Text"], generate_report._labels_for_issue_key("inconsistent_txt1_format", []))
-        self.assertEqual(["Inconsistent YAML"], generate_report._labels_for_issue_key("inconsistent_yaml_format", []))
-        self.assertEqual(["Inconsistent Case"], generate_report._labels_for_issue_key("inconsistent_case", []))
+        self.assertEqual(["Inconsistent Numbered Text Format"], generate_report._labels_for_issue_key("inconsistent-txt1-format", []))
+        self.assertEqual(["Inconsistent YAML Format"], generate_report._labels_for_issue_key("inconsistent-yaml-format", []))
+        self.assertEqual(["Inconsistent Case"], generate_report._labels_for_issue_key("inconsistent-case", []))
         self.assertEqual("#ff7f0e", format_registry.format_color("json"))
         self.assertEqual(format_registry.DEFAULT_FORMAT_COLOR, format_registry.format_color("xml"))
 
@@ -106,7 +106,7 @@ class ConsistentFormatTests(unittest.TestCase):
             self.assertTrue(self.consistent(name, {}), name)
 
     def test_csv_and_numbered_text_are_checked(self):
-        self.assertEqual({"inconsistent_csv_format", "inconsistent_txt1_format"},
+        self.assertEqual({"inconsistent-csv-format", "inconsistent-txt1-format"},
                          {format_registry.inconsistency_issue_formats()[n] for n in ("CSV", "numberedText")})
 
 

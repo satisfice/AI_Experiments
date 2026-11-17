@@ -109,7 +109,7 @@ def _passes_metadata_filters(filename_metadata, file_name, experiment, model, ex
 
 def _is_txt1_leading_number_exception(issue_type, ext, instance):
     """Check if this is txt1 file with leading number (expected, not a quality issue)."""
-    if issue_type != "leading_punctuation" or ext != '.txt1':
+    if issue_type != "leading-punctuation" or ext != '.txt1':
         return False
     return bool(re.match(r'^\d+[\.\)\-\s]', instance))
 
@@ -123,9 +123,9 @@ def _track_item_level_issues(item_issues, issue_type, trial, quality_ctx):
 
 
 def _track_repeated_sequence_issue(item_issues, trial, quality_ctx):
-    """Track repeated_sequence issue using filename as instance."""
-    if item_issues.get("repeated_sequence"):
-        quality_ctx.record(TrialKey.of_trial(trial), "repeated_sequence", trial.filename, trial.filename)
+    """Track the repeated-sequence issue, using the filename as instance."""
+    if item_issues.get("repeated-sequence"):
+        quality_ctx.record(TrialKey.of_trial(trial), "repeated-sequence", trial.filename, trial.filename)
 
 
 def _track_format_level_issues(format_issues, trial, quality_ctx):
@@ -139,8 +139,8 @@ def _track_item_quality_issues(trial, quality_ctx):
     """Track item-level and format-level quality issues into quality_ctx."""
     if "itemIssues" in trial.metadata:
         item_issues = trial.metadata["itemIssues"]
-        for issue_type in ["leading_punctuation", "trailing_punctuation", "internal_punctuation",
-                           "exceeds_max_length", "preamble_leak", "markup_artifact", "repeated_chars"]:
+        for issue_type in ["leading-punctuation", "trailing-punctuation", "internal-punctuation",
+                           "exceeds-max-length", "preamble-leak", "markup-artifact", "repeated-chars"]:
             _track_item_level_issues(item_issues, issue_type, trial, quality_ctx)
         _track_repeated_sequence_issue(item_issues, trial, quality_ctx)
     if "formatIssues" in trial.metadata:

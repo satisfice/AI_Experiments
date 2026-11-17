@@ -105,9 +105,9 @@ def parse_md(content):
         (counts["entirely_italic"], cleanups, "Markdown-Strip-Italic-Tags"),
         (counts["both"], cleanups, "Markdown-Strip-Bold-And-Italic"),
         (counts["malformed_both"], quality_issues, "Markdown-Malformed-Bold-And-Italic"),
-        (counts["partial_bold"], quality_issues, "Markdown-Cleanup-Partially-Bold-Line"),
-        (counts["partial_italic_star"], quality_issues, "Markdown-Cleanup-Partially-Italic-Star-Line"),
-        (counts["partial_italic_under"], quality_issues, "Markdown-Cleanup-Partially-Italic-Underscore-Line"),
+        (counts["partial_bold"], quality_issues, "markdown-cleanup-partially-bold-line"),
+        (counts["partial_italic_star"], quality_issues, "markdown-cleanup-partially-italic-star-line"),
+        (counts["partial_italic_under"], quality_issues, "markdown-cleanup-partially-italic-underscore-line"),
     ]
     for count, target_list, label in cleanup_rules:
         if count > 0:

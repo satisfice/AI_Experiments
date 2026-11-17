@@ -9,7 +9,7 @@ gives:
     label                how reports show it ("YAML", "Numbered Text")
     color                its colour in report charts
     inconsistency_issue  the quality-issue key for format-rule inconsistencies across a
-                         trial set ("inconsistent_yaml_format"), or null if none is checked
+                         trial set ("inconsistent-yaml-format"), or null if none is checked
     soft, hard           the format instruction added to the prompt (read by config.py)
 
 Everything else that needs these facts (summarize.py, trial_loading.py, format_detection.py,
@@ -119,7 +119,7 @@ def inconsistency_issue_formats() -> Dict[str, str]:
 
 
 def format_for_issue(issue_key: str) -> Optional[FormatInfo]:
-    """The format an inconsistency issue key ('inconsistent_md_format') belongs to, or None."""
+    """The format an inconsistency issue key ('inconsistent-md-format') belongs to, or None."""
     return next((fmt for fmt in FORMATS.values() if fmt.inconsistency_issue == issue_key), None)
 
 

@@ -244,12 +244,12 @@ def _check_item_quality_issues(cleaned_items, max_item_length):
     processing_quality_issues = []
 
     item_quality_checks = [
-        ("leading_punctuation", detect_leading_punctuation),
-        ("trailing_punctuation", detect_trailing_punctuation),
-        ("internal_punctuation", detect_internal_punctuation),
-        ("exceeds_max_length", lambda it: len(it) > max_item_length),
-        ("markup_artifact", detect_markup_artifact),
-        ("repeated_chars", detect_repeated_chars),
+        ("leading-punctuation", detect_leading_punctuation),
+        ("trailing-punctuation", detect_trailing_punctuation),
+        ("internal-punctuation", detect_internal_punctuation),
+        ("exceeds-max-length", lambda it: len(it) > max_item_length),
+        ("markup-artifact", detect_markup_artifact),
+        ("repeated-chars", detect_repeated_chars),
     ]
     for item in cleaned_items:
         for key, detector in item_quality_checks:
@@ -258,8 +258,8 @@ def _check_item_quality_issues(cleaned_items, max_item_length):
 
         if detect_preamble_leak(item):
             preamble_set.add(item)
-            if "preamble_leak" not in quality_issues:
-                quality_issues["preamble_leak"] = item
+            if "preamble-leak" not in quality_issues:
+                quality_issues["preamble-leak"] = item
 
     if any(ord(c) > 127 for item in cleaned_items for c in item):
         processing_quality_issues.append("non-western-characters")
@@ -338,11 +338,11 @@ def _ends_in_repetition_loop(items):
 
 
 def _add_sequence_issues(processed, quality_issues, processing_quality_issues):
-    """Flag 3+ identical consecutive items (item issue "repeated_sequence") and a list
+    """Flag 3+ identical consecutive items (item issue "repeated-sequence") and a list
     ending in a repetition loop (format issue "repetition-loop"). Items are kept."""
     repeated = _detect_repeated_sequence(processed)
     if repeated:
-        quality_issues["repeated_sequence"] = repeated
+        quality_issues["repeated-sequence"] = repeated
     if _ends_in_repetition_loop(processed):
         processing_quality_issues.append("repetition-loop")
 

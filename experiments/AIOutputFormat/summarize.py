@@ -16,6 +16,7 @@ from process_single_file import (
     extract_first_alpha_string
 )
 from format_registry import format_name, inconsistency_issue_formats
+from issue_registry import ISSUE_TYPES as REGISTERED_ISSUE_TYPES
 from cli_helpers import (
     parse_selection_input, validate_selection_indices,
     extract_selection_from_indices, collect_available_values,
@@ -41,7 +42,7 @@ from data_models import (
 def _record_case_inconsistencies_for_set(trial_set, inconsistencies, quality_ctx):
     """Record case inconsistencies detected in a trial set into quality_ctx."""
     for case_val, instance_filename in inconsistencies.items():
-        quality_ctx.record(trial_set.key, "inconsistent_case", case_val, instance_filename)
+        quality_ctx.record(trial_set.key, "inconsistent-case", case_val, instance_filename)
 
 
 def _flag_case_inconsistencies(trial_sets, quality_ctx):
@@ -219,26 +220,9 @@ def _group_trials_into_sets(trials):
 
 
 def _initialize_issue_types_and_aggregations():
-    """Initialize issue types and aggregation structures."""
-    ISSUE_TYPES = [
-        "leading_punctuation", "trailing_punctuation", "internal_punctuation",
-        "exceeds_max_length", "preamble_leak",
-        "markup_artifact", "repeated_chars", "repeated_sequence",
-        "single-span-tag",
-        "numbered-items-in-tags", "repeated-json-keys", "non-western-characters",
-        "comma-separated", "txt1-no-numbers", "html_no_markup", "invalid-html-tags", "pointy-bracket-wrapping",
-        "inconsistent_case",
-        # One per format whose rule consistency is checked, in formats.json order
-        *inconsistency_issue_formats().values(),
-        "parse-failed", "json-truncated", "stray-html-markup", "blockquote-markup",
-        "Markdown-Cleanup-Partially-Bold-Line", "Markdown-Cleanup-Partially-Italic-Star-Line",
-        "Markdown-Cleanup-Partially-Italic-Underscore-Line",
-        "HTML_Only_Bold_Tags", "HTML_Only_Italic_Tags", "HTML_Only_Emphasis_Tags", "HTML_Only_Underline_Tags",
-        "HTML_Only_Pre_Tags", "items-not-in-li",
-        # Failure patterns recovered heuristically (see README "Quality issues")
-        "incomplete-response", "repetition-loop", "unbalanced-codefence",
-        "json-bracketed-keys", "json-string-salvage",
-    ]
+    """Initialize issue types and aggregation structures. The issue types and their order in
+    _quality.json come from quality_issues.json (issue_registry)."""
+    ISSUE_TYPES = list(REGISTERED_ISSUE_TYPES)
     # Flat tables keyed by TrialKey (item counts by ItemCountKey); see data_models.AggregationState.
     quality = QualityContext(issue_types=frozenset(ISSUE_TYPES))
     format_style_counts = defaultdict(Counter)

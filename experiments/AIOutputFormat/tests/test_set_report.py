@@ -87,7 +87,7 @@ class MeasureTests(unittest.TestCase):
         self.assertEqual(sr.rank_values(values, higher_is_better=True), {"a": 1, "b": 2, "c": 2})
 
     def test_reference_match_and_issue_rate(self):
-        s = trial_set([trial(items=("cat", "zzz"))], quality={"preamble_leak": [{"instance": "x"}],
+        s = trial_set([trial(items=("cat", "zzz"))], quality={"preamble-leak": [{"instance": "x"}],
                                                                "consistentFormat": False})
         self.assertEqual(sr._reference_match([s], {"reference": {"cat"}}), 50.0)
         self.assertEqual(sr._issues_per_trial([s], {}), 1.0)
@@ -118,7 +118,7 @@ class ReportTests(unittest.TestCase):
 
     def test_report_contains_comparison_and_set_sections(self):
         s = trial_set([trial({"Lowercase": True, "JSON-Truncated-Recovery": True}), trial()],
-                      quality={"preamble_leak": [{"instance": "Here | is", "source": "f.json"}]})
+                      quality={"preamble-leak": [{"instance": "Here | is", "source": "f.json"}]})
         ctx = {"experiment": "exp", "stamp": "20261108140127", "results_path": "r", "quality_path": "q",
                "reference": None}
         report = sr.build_report([s], ctx)

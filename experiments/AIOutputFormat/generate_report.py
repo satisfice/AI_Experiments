@@ -16,7 +16,8 @@ from data_models import TrialKey, DEFAULT_TARGET_DIR
 from file_io import RESULTS_FILENAME, QUALITY_FILENAME, companion_path, find_results_file
 from utils import format_error, print_error, detect_preamble_leak
 # Format colours, extensions and display labels come from formats.json (format_registry).
-from format_registry import format_color, format_for_issue, format_named
+from format_registry import format_color, format_named
+from issue_registry import current_issue_key, issue_label, issue_level
 
 
 _REPORT_HEAD_AND_CSS = """<!DOCTYPE html>
@@ -1189,18 +1190,17 @@ def _trial_numbers_str(instances):
 
 def _labels_for_issue_key(key, value):
     """Convert one quality-issue key/value pair from prompt_data into its
-    human-readable label(s)."""
+    human-readable label(s): issue_registry.issue_label (title case, format names as
+    JSON, HTML, CSV, YAML, Markdown, Text, Numbered Text), followed by the trial numbers for
+    item- and file-level issues. Old keys (summaries before 2026-11-16) are translated."""
+    key = current_issue_key(key)
     if key == "parse-failed":
         # List each failed file individually instead of just the category label.
         return [f"Parsing failed completely for {entry['instance']}"
                 for entry in sorted(value, key=lambda e: e.get("instance", ""))]
-    if key.startswith("inconsistent_"):
-        # The format's label from formats.json (e.g., "inconsistent_md_format" -> "Markdown")
-        # (inconsistent_case and any other key: "inconsistent_case" -> "Case")
-        fmt = format_for_issue(key)
-        display = fmt.label if fmt else key.replace('inconsistent_', '').replace('_format', '').title()
-        return [f"Inconsistent {display}"]
-    label = key.replace('_', ' ').title()
+    label = issue_label(key)
+    if issue_level(key) == "set":  # a property of the whole set, not of particular trials
+        return [label]
     trial_str = _trial_numbers_str(value)
     return [f"{label} {trial_str}".strip() if trial_str else label]
 

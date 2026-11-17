@@ -774,3 +774,11 @@ CLAUDE: abbreviate_model_name now removes only a trailing YYYYMMDD date (claudeh
 USER: There seem to be large numbers of empty lines hanging around in summarize.py — and probably in other files, too. / Stick with AIOutputFormat. Follow your recommendation.
 
 CLAUDE: 14 excess blank lines in 4 AIOutputFormat files (summarize.py 10, generate_report.py 2, tests/test_experiment.py 1, analyze_isolation.py 1), mostly left where refactors removed functions. Removed (blank-line deletions only). New tests/test_blank_lines.py guards against recurrence (PEP 8 limits; names file and line). All tests pass; CodeScene: test file 10. README test list; claude_errors.log entry.
+
+USER: The issue types sometimes use hyphens, sometimes underscores. Why the inconsistency? / Lower-kebab? What's that? / Rename to kebab-case, registry in JSON, keep old-key fallback. In the HTML report, display words with hyphens replaced by spaces; JSON, HTML, CSV, YAML all caps; Markdown, Text, Numbered Text. (Label case: Title case.)
+
+CLAUDE: Names accreted in four styles from different detectors; reports mangled three of them. Done:
+- quality_issues.json rebuilt as the registry (42 types: key, old_key, level, group, description, detected_by); new issue_registry.py (ISSUE_TYPES, issue_label, issue_level, current_issue_key, normalize_*).
+- 22 keys renamed to kebab-case in code, tests and formats.json (quoted-string rename; no old key left in code). summarize.py ISSUE_TYPES from the registry; generate_report.py and reporting.py labels from issue_label; set_report.py and generate_report.py translate old keys.
+- animals_100: new summary == previous summary with old keys translated; HTML report identical from old and new summaries; labels e.g. "Inconsistent JSON Format", "HTML Only Bold Tags". Note: "items-not-in-li" shows as "Items Not In Li".
+- tests/test_issue_registry.py (9 tests); 139 tests pass; CodeScene: issue_registry.py 10, others unchanged. README section "Quality issue types"; claude_errors.log entry.

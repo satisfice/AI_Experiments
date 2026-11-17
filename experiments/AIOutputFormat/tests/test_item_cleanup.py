@@ -75,7 +75,7 @@ class CleanupCountTests(unittest.TestCase):
         self.assertEqual(items, ["Dog", "Cat", "Eel", "an **ox** here"])
         self.assertEqual(cleanups, ["MD-Header-Removal: 1 items", "Markdown-Strip-Bold-Tags: 2 items",
                                     "Markdown-Strip-Italic-Tags: 1 items"])
-        self.assertEqual(quality, ["Markdown-Cleanup-Partially-Bold-Line"])
+        self.assertEqual(quality, ["markdown-cleanup-partially-bold-line"])
 
 
 if __name__ == "__main__":

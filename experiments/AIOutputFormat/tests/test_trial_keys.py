@@ -51,7 +51,7 @@ class DatedModelIssuesTests(unittest.TestCase):
         issue_types, quality, style_counts, item_counts, cleanup = summarize._initialize_issue_types_and_aggregations()
         state = summarize._create_aggregation_state(defaultdict(list), quality, style_counts, item_counts, cleanup,
                                                     summarize._build_format_aggregations())
-        trials = [trial(1, item_issues={"trailing_punctuation": "cat."}, format_issues=["non-western-characters"]),
+        trials = [trial(1, item_issues={"trailing-punctuation": "cat."}, format_issues=["non-western-characters"]),
                   trial(2)]
         for t in trials:
             update_aggregations_from_trial(t, state)
@@ -59,7 +59,7 @@ class DatedModelIssuesTests(unittest.TestCase):
         output = summarize._build_quality_issues_dict(sets, {}, state.format_style_counts, state.quality,
                                                       state.cleanup_rules_agg, issue_types, ["formatStyle", "codeblock"])
         prompt = output["claudehaiku45"]["None"]["JSON"]["soft"]["exp"]["animals"]
-        self.assertEqual([{"instance": "cat.", "source": trials[0].filename}], prompt["trailing_punctuation"])
+        self.assertEqual([{"instance": "cat.", "source": trials[0].filename}], prompt["trailing-punctuation"])
         self.assertEqual([trials[0].filename], [e["instance"] for e in prompt["non-western-characters"]])
         self.assertEqual({"single lines": 2, "non-western-characters": 1}, prompt["formatIssues"])
         self.assertEqual({"Lowercase": 2}, prompt["cleanupRules"])
@@ -82,7 +82,7 @@ class AbbreviationTests(unittest.TestCase):
 
     @staticmethod
     def quality_for(model_key):
-        return {model_key: {"None": {"JSON": {"soft": {"exp": {"animals": {"preamble_leak": [{"instance": "Here"}]}}}}}}}
+        return {model_key: {"None": {"JSON": {"soft": {"exp": {"animals": {"preamble-leak": [{"instance": "Here"}]}}}}}}}
 
     def test_set_report_reads_old_and_new_summaries(self):
         results = {".json": [{"filename": "f", "metadata": {"model": DATED_MODEL, "temperature": None, "format": "JSON",
@@ -92,7 +92,7 @@ class AbbreviationTests(unittest.TestCase):
             sets = set_report.load_sets(results, self.quality_for(model_key), "exp")
             only = next(iter(sets.values()))
             self.assertEqual("claudehaiku45", only.key.model)
-            self.assertIn("preamble_leak", only.quality, model_key)
+            self.assertIn("preamble-leak", only.quality, model_key)
 
     def test_html_report_reads_old_and_new_summaries(self):
         key = TrialKey(DATED_MODEL, "None", "JSON", "soft", "exp", "animals")
@@ -107,18 +107,18 @@ class QualityContextTests(unittest.TestCase):
         quality = QualityContext()
         key = TrialKey("m", "None", "JSON", "soft", "exp", "animals")
         self.assertEqual({}, quality.issues(key))
-        self.assertEqual("unknown", quality.source(key, "preamble_leak", "x", "unknown"))
+        self.assertEqual("unknown", quality.source(key, "preamble-leak", "x", "unknown"))
         self.assertEqual(({}, {}), (dict(quality.output), dict(quality.instances)))
 
     def test_first_source_kept(self):
         quality = QualityContext()
         key = TrialKey("m", "None", "JSON", "soft", "exp", "animals")
-        quality.record(key, "preamble_leak", "Here is", "a.json")
-        quality.record(key, "preamble_leak", "Here is", "b.json")
-        self.assertEqual("a.json", quality.source(key, "preamble_leak", "Here is"))
+        quality.record(key, "preamble-leak", "Here is", "a.json")
+        quality.record(key, "preamble-leak", "Here is", "b.json")
+        self.assertEqual("a.json", quality.source(key, "preamble-leak", "Here is"))
 
     def test_unknown_issue_type_rejected(self):
-        quality = QualityContext(issue_types=frozenset({"preamble_leak"}))
+        quality = QualityContext(issue_types=frozenset({"preamble-leak"}))
         with self.assertRaisesRegex(ValueError, "Unknown quality issue type 'preamble_leek'"):
             quality.record(TrialKey("m", "None", "JSON", "soft", "exp", "animals"), "preamble_leek", "x", "a.json")
 

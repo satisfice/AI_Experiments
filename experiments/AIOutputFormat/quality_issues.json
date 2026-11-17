@@ -1,190 +1,328 @@
 {
-  "general": [
-    {
-      "name": "leading_punctuation",
-      "description": "Item begins with a formatting or punctuation character (* - + : ; , . ! ? { } [ ]).",
-      "detection_function": "detect_leading_punctuation"
-    },
-    {
-      "name": "trailing_punctuation",
-      "description": "Item ends with a punctuation or formatting character (* - + : ; , . ! ? { } [ ]).",
-      "detection_function": "detect_trailing_punctuation"
-    },
-    {
-      "name": "internal_punctuation",
-      "description": "Item contains special characters (/, :, -, etc.) between alphabetic characters, indicating potential word corruption or unusual formatting.",
-      "detection_function": "detect_internal_punctuation"
-    },
-    {
-      "name": "exceeds_max_length",
-      "description": "Item length exceeds the maximum allowed length (typically 255 characters).",
-      "detection_function": "process_and_track (inline check)"
-    },
-    {
-      "name": "preamble_leak",
-      "description": "Item contains LLM preamble or boilerplate text (e.g., 'I'll provide...', 'Here are...'). Items with this issue are excluded from output.",
-      "detection_function": "detect_preamble_leak"
-    },
-    {
-      "name": "markup_artifact",
-      "description": "Item contains residual markup artifacts or formatting that should have been cleaned by format-specific parsing.",
-      "detection_function": "detect_markup_artifact"
-    },
-    {
-      "name": "repeated_chars",
-      "description": "Item contains repeated or doubled characters within words (e.g., 'tiiger', 'cooool'), indicating corruption or intentional formatting.",
-      "detection_function": "detect_repeated_chars"
-    },
-    {
-      "name": "non-western-characters",
-      "description": "Item contains Unicode characters with code point > 127 (non-ASCII, non-Western scripts).",
-      "detection_function": "non_western_character_detection"
-    },
-    {
-      "name": "stray-html-markup",
-      "description": "Item contains residual HTML tags after format-specific parsing completes. Indicates incomplete HTML unwrapping.",
-      "detection_function": "clean_format_specific"
-    },
-    {
-      "name": "blockquote-markup",
-      "description": "Item contains markdown blockquote markers (>) that were not removed during parsing. Out of place in structured list output.",
-      "detection_function": "clean_format_specific"
-    },
-    {
-      "name": "parse-failed",
-      "description": "Format-specific parser threw an exception and could not recover any items. File parsing failed completely.",
-      "detection_function": "parse_csv, parse_json"
-    }
-  ],
-  "html": [
-    {
-      "name": "html_no_markup",
-      "description": "Response was plain text or a numbered list instead of proper HTML markup. May include numbered-list fallback or plain-text-only responses.",
-      "detection_function": "parse_html (plain text fallback paths)"
-    },
-    {
-      "name": "single-span-tag",
-      "description": "Items are placed in separate container tags (e.g., <p>, <span>) instead of a proper <li>-based list. Indicates improper HTML structure.",
-      "detection_function": "parse_html (fallback tag extraction without line-split)"
-    },
-    {
-      "name": "numbered-items-in-tags",
-      "description": "Each item is wrapped in its own tag with a manual number prefix (e.g., '<span>1. Lion</span>'). Should use <li> list without numbering.",
-      "detection_function": "parse_html (fallback tag path with number detection)"
-    },
-    {
-      "name": "comma-separated",
-      "description": "Multiple items are comma-separated within a single container tag (e.g., '<p>Item1, Item2, Item3</p>'). Items should be in separate tags.",
-      "detection_function": "parse_html (comma-split detection in fallback path)"
-    },
-    {
-      "name": "invalid-html-tags",
-      "description": "Item text has been rendered as custom XML-like tag names (e.g., <tiger>, <baboon>) instead of text content in standard HTML tags.",
-      "detection_function": "_find_nodes_with_unknown_tags"
-    },
-    {
-      "name": "HTML_Only_Bold_Tags",
-      "description": "HTML content uses only <b> tags to wrap items, with no other content tags. Invalid HTML structure; should use proper list tags.",
-      "detection_function": "_only_has_tag (checks if only <b> tags present)"
-    },
-    {
-      "name": "HTML_Only_Italic_Tags",
-      "description": "HTML content uses only <i> tags to wrap items, with no other content tags. Invalid HTML structure; should use proper list tags.",
-      "detection_function": "_only_has_tag (checks if only <i> tags present)"
-    },
-    {
-      "name": "HTML_Only_Emphasis_Tags",
-      "description": "HTML content uses only <em> tags to wrap items, with no other content tags. Invalid HTML structure; should use proper list tags.",
-      "detection_function": "_only_has_tag (checks if only <em> tags present)"
-    },
-    {
-      "name": "HTML_Only_Underline_Tags",
-      "description": "HTML content uses only <u> tags to wrap items, with no other content tags. Invalid HTML structure; should use proper list tags.",
-      "detection_function": "_only_has_tag (checks if only <u> tags present)"
-    },
-    {
-      "name": "items-not-in-li",
-      "description": "Items are placed directly inside a <ul> or <ol> tag as bare text, without being wrapped in <li> elements. Items are extracted by splitting the container's text content on newlines.",
-      "detection_function": "parse_html (ul/ol bare-text path)"
-    },
-    {
-      "name": "HTML_Only_Pre_Tags",
-      "description": "HTML content uses only <pre> tags to wrap items, with no other content tags. Invalid HTML structure for a list; items are extracted line-by-line from the preformatted block.",
-      "detection_function": "_only_has_tag (checks if only <pre> tags present)"
-    },
-    {
-      "name": "pointy-bracket-wrapping",
-      "description": "All items are rendered as hollow tags with no text content (e.g., <tiger>, <baboon>). The tag name is the item itself. Items are extracted from tag names. Distinct from invalid-html-tags which wraps text inside non-standard tags.",
-      "detection_function": "parse_html (invalid-tag fallback, hollow tag path)"
-    }
-  ],
-  "json": [
-    {
-      "name": "repeated-json-keys",
-      "description": "JSON object has duplicate keys. Python's json.loads silently keeps only the last value, causing data loss. Detected via object_pairs_hook.",
-      "detection_function": "parse_json (object_pairs_hook during parsing)"
-    }
-  ],
-  "md": [
-    {
-      "name": "Markdown-Cleanup-Partially-Bold-Line",
-      "description": "Markdown line contains **...** (bold) mixed with other text instead of being entirely bold. Indicates inconsistent or improperly formatted markdown.",
-      "detection_function": "parse_md (_PARTIAL_BOLD_RE detection)"
-    },
-    {
-      "name": "Markdown-Cleanup-Partially-Italic-Star-Line",
-      "description": "Markdown line contains *...* (italic with asterisks) mixed with other text instead of being entirely italic. Indicates inconsistent markdown formatting.",
-      "detection_function": "parse_md (_PARTIAL_ITALIC_STAR_RE detection)"
-    },
-    {
-      "name": "Markdown-Cleanup-Partially-Italic-Underscore-Line",
-      "description": "Markdown line contains _..._ (italic with underscores) mixed with other text instead of being entirely italic. Indicates inconsistent markdown formatting.",
-      "detection_function": "parse_md (_PARTIAL_ITALIC_UNDER_RE detection)"
-    }
-  ],
-  "csv": [
-  ],
-  "txt1": [
-    {
-      "name": "txt1-no-numbers",
-      "description": "File uses .txt1 format (expected to have numbered items) but contains no items with leading numbers. Indicates unexpected response format.",
-      "detection_function": "parse_txt1"
-    }
-  ],
-  "yml": [
-    {
-      "note": "UNREACHABLE: end-of-directives is in QUALITY_FORMAT_STYLE_MAP but no QUALITY string in the code triggers it. The YAML directive handler appends a plain cleanup string, not a QUALITY string."
-    }
-  ],
-  "cross-trial": [
-    {
-      "name": "inconsistent_case",
-      "description": "Items extracted from trials within the same set have inconsistent casing (some uppercase, some lowercase, or mixed case) across different trials.",
-      "detection_function": "summarize_results (cross-trial case value comparison)"
-    },
-    {
-      "name": "inconsistent_md_format",
-      "description": "Markdown trials within the same set apply different cleanup rules (different structural formats detected), indicating the model produced inconsistent output across trials.",
-      "detection_function": "summarize_results (md_cleanup_agg rule set intersection)"
-    },
-    {
-      "name": "inconsistent_html_format",
-      "description": "HTML trials within the same set apply different cleanup rules (different structural formats detected), indicating the model produced inconsistent output across trials.",
-      "detection_function": "summarize_results (html_cleanup_agg rule set intersection)"
-    },
-    {
-      "name": "inconsistent_json_format",
-      "description": "JSON trials within the same set apply different cleanup rules (different structural formats detected), indicating the model produced inconsistent output across trials.",
-      "detection_function": "summarize_results (json_cleanup_agg rule set intersection)"
-    },
-    {
-      "name": "inconsistent_yaml_format",
-      "description": "YAML trials within the same set apply different cleanup rules (different structural formats detected), indicating the model produced inconsistent output across trials.",
-      "detection_function": "summarize_results (yaml_cleanup_agg rule set intersection)"
-    }
-  ],
   "_notes": {
-    "quality_issue_types": "Quality issues are tracked via three paths: (1) Per-file item-level in process_and_track(), (2) Format-style from parser quality_issues lists and processingQualityIssues, (3) Cross-trial inconsistency in second pass of summarize_results().",
-    "refactoring_complete": "Phase 3-4 refactoring complete: removed QUALITY_FORMAT_STYLE_MAP and direct QUALITY string routing. All parsers now return (items, cleanups, quality_issues) 3-tuple. Removed unreachable 'plain-text' and 'end-of-directives' from ISSUE_TYPES."
-  }
+    "purpose": "Every quality issue type summarize.py records, in the order _quality.json lists them. issue_registry.py reads this file; summarize.py records only these keys, and reports show issue_registry.issue_label(key).",
+    "keys": "kebab-case since 2026-11-16. old_key is the name used before then; readers of older _quality.json and _results.json files translate it (issue_registry.current_issue_key).",
+    "level": "item: an item in a file (the instance is the item); file: a whole output file (the instance is the file name); set: a trial set across its iterations.",
+    "group": "general, a format key (html, json, md, txt1), or cross-trial."
+  },
+  "issues": [
+    {
+      "key": "leading-punctuation",
+      "old_key": "leading_punctuation",
+      "group": "general",
+      "level": "item",
+      "description": "Item begins with a formatting or punctuation character (* - + : ; , . ! ? { } [ ]).",
+      "detected_by": "detect_leading_punctuation"
+    },
+    {
+      "key": "trailing-punctuation",
+      "old_key": "trailing_punctuation",
+      "group": "general",
+      "level": "item",
+      "description": "Item ends with a punctuation or formatting character (* - + : ; , . ! ? { } [ ]).",
+      "detected_by": "detect_trailing_punctuation"
+    },
+    {
+      "key": "internal-punctuation",
+      "old_key": "internal_punctuation",
+      "group": "general",
+      "level": "item",
+      "description": "Item contains special characters (/, :, -, etc.) between alphabetic characters, indicating potential word corruption or unusual formatting.",
+      "detected_by": "detect_internal_punctuation"
+    },
+    {
+      "key": "exceeds-max-length",
+      "old_key": "exceeds_max_length",
+      "group": "general",
+      "level": "item",
+      "description": "Item is longer than the maximum item length (summarize.py --max-item-length, default 25 characters).",
+      "detected_by": "process_and_track (inline check)"
+    },
+    {
+      "key": "preamble-leak",
+      "old_key": "preamble_leak",
+      "group": "general",
+      "level": "item",
+      "description": "Item contains LLM preamble or boilerplate text (e.g., 'I'll provide...', 'Here are...'). Items with this issue are excluded from output.",
+      "detected_by": "detect_preamble_leak"
+    },
+    {
+      "key": "markup-artifact",
+      "old_key": "markup_artifact",
+      "group": "general",
+      "level": "item",
+      "description": "Item contains residual markup artifacts or formatting that should have been cleaned by format-specific parsing.",
+      "detected_by": "detect_markup_artifact"
+    },
+    {
+      "key": "repeated-chars",
+      "old_key": "repeated_chars",
+      "group": "general",
+      "level": "item",
+      "description": "Item contains repeated or doubled characters within words (e.g., 'tiiger', 'cooool'), indicating corruption or intentional formatting.",
+      "detected_by": "detect_repeated_chars"
+    },
+    {
+      "key": "repeated-sequence",
+      "old_key": "repeated_sequence",
+      "group": "general",
+      "level": "file",
+      "description": "The same item appears 3 or more times in a row in one file; the instance is the file.",
+      "detected_by": "process_single_file._detect_repeated_sequence"
+    },
+    {
+      "key": "single-span-tag",
+      "group": "html",
+      "level": "file",
+      "description": "Items are placed in separate container tags (e.g., <p>, <span>) instead of a proper <li>-based list. Indicates improper HTML structure.",
+      "detected_by": "parse_html (fallback tag extraction without line-split)"
+    },
+    {
+      "key": "numbered-items-in-tags",
+      "group": "html",
+      "level": "file",
+      "description": "Each item is wrapped in its own tag with a manual number prefix (e.g., '<span>1. Lion</span>'). Should use <li> list without numbering.",
+      "detected_by": "parse_html (fallback tag path with number detection)"
+    },
+    {
+      "key": "repeated-json-keys",
+      "group": "json",
+      "level": "file",
+      "description": "JSON object has duplicate keys. Python's json.loads silently keeps only the last value, causing data loss. Detected via object_pairs_hook.",
+      "detected_by": "parse_json (object_pairs_hook during parsing)"
+    },
+    {
+      "key": "non-western-characters",
+      "group": "general",
+      "level": "file",
+      "description": "Item contains Unicode characters with code point > 127 (non-ASCII, non-Western scripts).",
+      "detected_by": "non_western_character_detection"
+    },
+    {
+      "key": "comma-separated",
+      "group": "html",
+      "level": "file",
+      "description": "Multiple items are comma-separated within a single container tag (e.g., '<p>Item1, Item2, Item3</p>'). Items should be in separate tags.",
+      "detected_by": "parse_html (comma-split detection in fallback path)"
+    },
+    {
+      "key": "txt1-no-numbers",
+      "group": "txt1",
+      "level": "file",
+      "description": "File uses .txt1 format (expected to have numbered items) but contains no items with leading numbers. Indicates unexpected response format.",
+      "detected_by": "parse_txt1"
+    },
+    {
+      "key": "html-no-markup",
+      "old_key": "html_no_markup",
+      "group": "html",
+      "level": "file",
+      "description": "Response was plain text or a numbered list instead of proper HTML markup. May include numbered-list fallback or plain-text-only responses.",
+      "detected_by": "parse_html (plain text fallback paths)"
+    },
+    {
+      "key": "invalid-html-tags",
+      "group": "html",
+      "level": "file",
+      "description": "Item text has been rendered as custom XML-like tag names (e.g., <tiger>, <baboon>) instead of text content in standard HTML tags.",
+      "detected_by": "_find_nodes_with_unknown_tags"
+    },
+    {
+      "key": "pointy-bracket-wrapping",
+      "group": "html",
+      "level": "file",
+      "description": "All items are rendered as hollow tags with no text content (e.g., <tiger>, <baboon>). The tag name is the item itself. Items are extracted from tag names. Distinct from invalid-html-tags which wraps text inside non-standard tags.",
+      "detected_by": "parse_html (invalid-tag fallback, hollow tag path)"
+    },
+    {
+      "key": "inconsistent-case",
+      "old_key": "inconsistent_case",
+      "group": "cross-trial",
+      "level": "set",
+      "description": "Items extracted from trials within the same set have inconsistent casing (some uppercase, some lowercase, or mixed case) across different trials.",
+      "detected_by": "summarize_results (cross-trial case value comparison)"
+    },
+    {
+      "key": "inconsistent-txt1-format",
+      "old_key": "inconsistent_txt1_format",
+      "group": "cross-trial",
+      "level": "set",
+      "description": "The trial set's numbered-text files apply different sets of cleanup rules, so the model structured its output differently across trials.",
+      "detected_by": "TrialSet.detect_format_rule_inconsistencies (summarize.py)"
+    },
+    {
+      "key": "inconsistent-md-format",
+      "old_key": "inconsistent_md_format",
+      "group": "cross-trial",
+      "level": "set",
+      "description": "The trial set's Markdown files apply different sets of cleanup rules, so the model structured its output differently across trials.",
+      "detected_by": "TrialSet.detect_format_rule_inconsistencies (summarize.py)"
+    },
+    {
+      "key": "inconsistent-json-format",
+      "old_key": "inconsistent_json_format",
+      "group": "cross-trial",
+      "level": "set",
+      "description": "The trial set's JSON files apply different sets of cleanup rules, so the model structured its output differently across trials.",
+      "detected_by": "TrialSet.detect_format_rule_inconsistencies (summarize.py)"
+    },
+    {
+      "key": "inconsistent-yaml-format",
+      "old_key": "inconsistent_yaml_format",
+      "group": "cross-trial",
+      "level": "set",
+      "description": "The trial set's YAML files apply different sets of cleanup rules, so the model structured its output differently across trials.",
+      "detected_by": "TrialSet.detect_format_rule_inconsistencies (summarize.py)"
+    },
+    {
+      "key": "inconsistent-csv-format",
+      "old_key": "inconsistent_csv_format",
+      "group": "cross-trial",
+      "level": "set",
+      "description": "The trial set's CSV files apply different sets of cleanup rules, so the model structured its output differently across trials.",
+      "detected_by": "TrialSet.detect_format_rule_inconsistencies (summarize.py)"
+    },
+    {
+      "key": "inconsistent-html-format",
+      "old_key": "inconsistent_html_format",
+      "group": "cross-trial",
+      "level": "set",
+      "description": "The trial set's HTML files apply different sets of cleanup rules, so the model structured its output differently across trials.",
+      "detected_by": "TrialSet.detect_format_rule_inconsistencies (summarize.py)"
+    },
+    {
+      "key": "parse-failed",
+      "group": "general",
+      "level": "file",
+      "description": "Format-specific parser threw an exception and could not recover any items. File parsing failed completely.",
+      "detected_by": "parse_csv, parse_json"
+    },
+    {
+      "key": "json-truncated",
+      "group": "json",
+      "level": "file",
+      "description": "JSON cut off before its closing brackets, including mid-string; the partial last item is dropped and the brackets closed.",
+      "detected_by": "parse_json (truncation repair)"
+    },
+    {
+      "key": "stray-html-markup",
+      "group": "general",
+      "level": "file",
+      "description": "Item contains residual HTML tags after format-specific parsing completes. Indicates incomplete HTML unwrapping.",
+      "detected_by": "clean_format_specific"
+    },
+    {
+      "key": "blockquote-markup",
+      "group": "general",
+      "level": "file",
+      "description": "Item contains markdown blockquote markers (>) that were not removed during parsing. Out of place in structured list output.",
+      "detected_by": "clean_format_specific"
+    },
+    {
+      "key": "markdown-cleanup-partially-bold-line",
+      "old_key": "Markdown-Cleanup-Partially-Bold-Line",
+      "group": "md",
+      "level": "file",
+      "description": "Markdown line contains **...** (bold) mixed with other text instead of being entirely bold. Indicates inconsistent or improperly formatted markdown.",
+      "detected_by": "parse_md (_PARTIAL_BOLD_RE detection)"
+    },
+    {
+      "key": "markdown-cleanup-partially-italic-star-line",
+      "old_key": "Markdown-Cleanup-Partially-Italic-Star-Line",
+      "group": "md",
+      "level": "file",
+      "description": "Markdown line contains *...* (italic with asterisks) mixed with other text instead of being entirely italic. Indicates inconsistent markdown formatting.",
+      "detected_by": "parse_md (_PARTIAL_ITALIC_STAR_RE detection)"
+    },
+    {
+      "key": "markdown-cleanup-partially-italic-underscore-line",
+      "old_key": "Markdown-Cleanup-Partially-Italic-Underscore-Line",
+      "group": "md",
+      "level": "file",
+      "description": "Markdown line contains _..._ (italic with underscores) mixed with other text instead of being entirely italic. Indicates inconsistent markdown formatting.",
+      "detected_by": "parse_md (_PARTIAL_ITALIC_UNDER_RE detection)"
+    },
+    {
+      "key": "html-only-bold-tags",
+      "old_key": "HTML_Only_Bold_Tags",
+      "group": "html",
+      "level": "file",
+      "description": "HTML content uses only <b> tags to wrap items, with no other content tags. Invalid HTML structure; should use proper list tags.",
+      "detected_by": "_only_has_tag (checks if only <b> tags present)"
+    },
+    {
+      "key": "html-only-italic-tags",
+      "old_key": "HTML_Only_Italic_Tags",
+      "group": "html",
+      "level": "file",
+      "description": "HTML content uses only <i> tags to wrap items, with no other content tags. Invalid HTML structure; should use proper list tags.",
+      "detected_by": "_only_has_tag (checks if only <i> tags present)"
+    },
+    {
+      "key": "html-only-emphasis-tags",
+      "old_key": "HTML_Only_Emphasis_Tags",
+      "group": "html",
+      "level": "file",
+      "description": "HTML content uses only <em> tags to wrap items, with no other content tags. Invalid HTML structure; should use proper list tags.",
+      "detected_by": "_only_has_tag (checks if only <em> tags present)"
+    },
+    {
+      "key": "html-only-underline-tags",
+      "old_key": "HTML_Only_Underline_Tags",
+      "group": "html",
+      "level": "file",
+      "description": "HTML content uses only <u> tags to wrap items, with no other content tags. Invalid HTML structure; should use proper list tags.",
+      "detected_by": "_only_has_tag (checks if only <u> tags present)"
+    },
+    {
+      "key": "html-only-pre-tags",
+      "old_key": "HTML_Only_Pre_Tags",
+      "group": "html",
+      "level": "file",
+      "description": "HTML content uses only <pre> tags to wrap items, with no other content tags. Invalid HTML structure for a list; items are extracted line-by-line from the preformatted block.",
+      "detected_by": "_only_has_tag (checks if only <pre> tags present)"
+    },
+    {
+      "key": "items-not-in-li",
+      "group": "html",
+      "level": "file",
+      "description": "Items are placed directly inside a <ul> or <ol> tag as bare text, without being wrapped in <li> elements. Items are extracted by splitting the container's text content on newlines.",
+      "detected_by": "parse_html (ul/ol bare-text path)"
+    },
+    {
+      "key": "incomplete-response",
+      "group": "general",
+      "level": "file",
+      "description": "The model did not finish (call log: responseComplete false, e.g. cut off at the output-token cap); items are parsed as usual.",
+      "detected_by": "trial_loading._flag_incomplete_response"
+    },
+    {
+      "key": "repetition-loop",
+      "group": "general",
+      "level": "file",
+      "description": "The list ends in a short cycle (1-10 items) repeated 5+ times, or has 50+ items of which at most half are distinct; items are kept.",
+      "detected_by": "process_single_file (repetition-loop check)"
+    },
+    {
+      "key": "unbalanced-codefence",
+      "group": "general",
+      "level": "file",
+      "description": "A lone code fence: an opening fence never closed (truncated output) or a closing fence with no opening one; the fence is stripped before parsing.",
+      "detected_by": "parsing_common.strip_unbalanced_codefence"
+    },
+    {
+      "key": "json-bracketed-keys",
+      "group": "json",
+      "level": "file",
+      "description": "Object keys wrapped in arrays ({ [\"zebra\"]: \"zebra\" }); the keys are unwrapped and the values become the items.",
+      "detected_by": "parse_json (bracketed-key repair)"
+    },
+    {
+      "key": "json-string-salvage",
+      "group": "json",
+      "level": "file",
+      "description": "JSON no repair can parse; as a last resort every quoted string containing a letter or digit is taken, in order.",
+      "detected_by": "parse_json (string salvage)"
+    }
+  ]
 }

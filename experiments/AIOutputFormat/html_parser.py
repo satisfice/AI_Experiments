@@ -321,7 +321,7 @@ def _try_html_codefence_fallback(content, cleanups, quality_issues):
 
     extracted_content = match.group(1)
     cleanups.append("Extract-from-Codefence-Markdown")
-    quality_issues.append("html_no_markup")
+    quality_issues.append("html-no-markup")
 
     # If inner content is an all-numbered list, return it immediately
     numbered_pattern = r'^\d+\.\s+(.+)$'
@@ -340,7 +340,7 @@ def _try_html_codefence_fallback(content, cleanups, quality_issues):
 def _try_formatting_tag_only(root, cleanups, quality_issues):
     """Quality-issue path: if the document contains only one specific formatting
     tag (b/i/em/u/pre), extract items from it. Returns items if successful, else None."""
-    for tag, quality_issue in [('b', 'HTML_Only_Bold_Tags'), ('i', 'HTML_Only_Italic_Tags'), ('em', 'HTML_Only_Emphasis_Tags'), ('u', 'HTML_Only_Underline_Tags'), ('pre', 'HTML_Only_Pre_Tags')]:
+    for tag, quality_issue in [('b', 'html-only-bold-tags'), ('i', 'html-only-italic-tags'), ('em', 'html-only-emphasis-tags'), ('u', 'html-only-underline-tags'), ('pre', 'html-only-pre-tags')]:
         if _only_has_tag(root, tag):
             tag_nodes = _find_leaf_tag_nodes(root, tag)
             items, extraction_cleanups = _extract_from_html_formatting_tag(tag_nodes, tag)
@@ -478,7 +478,7 @@ def _try_plain_text_fallback(content, cleanups, quality_issues):
     if numbered_items and all(num_matches):
         # Every line is a numbered item — clean numbered list in plain text.
         cleanups.append("HTML-Numbered-List-Stripping")
-        quality_issues.append("html_no_markup")
+        quality_issues.append("html-no-markup")
         return numbered_items
 
     if numbered_items:
@@ -488,14 +488,14 @@ def _try_plain_text_fallback(content, cleanups, quality_issues):
         non_numbered = [clean_lines[i] for i, m in enumerate(num_matches) if not m]
         if all(len(l.split()) <= 5 for l in non_numbered):
             cleanups.append("HTML-Numbered-List-Stripping")
-            quality_issues.append("html_no_markup")
+            quality_issues.append("html-no-markup")
             return numbered_items
         cleanups.append("HTML-PlainText-Fallback")
-        quality_issues.append("html_no_markup")
+        quality_issues.append("html-no-markup")
         return clean_lines
 
     cleanups.append("HTML-PlainText-Fallback")
-    quality_issues.append("html_no_markup")
+    quality_issues.append("html-no-markup")
     return clean_lines
 
 

@@ -120,7 +120,7 @@ Edit `formats.json` to configure output formats. It holds every per-format fact;
     "name": "YAML",
     "label": "YAML",
     "color": "#9467bd",
-    "inconsistency_issue": "inconsistent_yaml_format",
+    "inconsistency_issue": "inconsistent-yaml-format",
     "soft": "Return the results in YAML format.",
     "hard": "Return the results in YAML format. Make each item a list item, ..."
   }
@@ -400,6 +400,8 @@ Summarize the files in another folder, writing the summary files there:
 ```bash
 python summarize.py -t subsets/animals_2611_t08 --no-prompt
 ```
+
+**Quality issue types.** Every issue type summarize.py records is listed in `quality_issues.json` with its key, level (`item`: an item in a file; `file`: a whole output file; `set`: a trial set across its iterations), group, description and detecting function, in the order `_quality.json` lists them. `issue_registry.py` reads it; summarize.py stops with an error if code records a key the registry does not list, and `tests/test_issue_registry.py` fails if a registered key is no longer produced by any code. Keys are kebab-case (`preamble-leak`, `html-only-bold-tags`, `inconsistent-json-format`) since 2026-11-16; before then they mixed four styles (`preamble_leak`, `single-span-tag`, `HTML_Only_Bold_Tags`, `Markdown-Cleanup-Partially-Bold-Line`). Each renamed entry keeps its `old_key`, and `set_report.py` and `generate_report.py` translate old keys, so summaries written before the change still read correctly. Reports show an issue as its words in title case, with format names written JSON, HTML, CSV, YAML, Markdown, Text and Numbered Text: `inconsistent-json-format` is "Inconsistent JSON Format", `txt1-no-numbers` "Numbered Text No Numbers" (`issue_registry.issue_label`). A new issue type needs an entry in `quality_issues.json`.
 
 **Recovered failure patterns (quality issues):**
 
@@ -813,6 +815,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 
 `tests/test_format_registry.py` checks `formats.json` and `format_registry.py`: every format has a parser and a style detector and every parser a format, the `.yaml` alias, every format name used by code tables (style detectors, codefenced formats, set_report exceptions) exists, a missing field or shared extension is reported, lookups ignore case with one fallback (`unknown`), the `--format` filter accepts a key, name, label or extension, generate_report's extensions, labels and colours, and that a format-rule inconsistency makes a trial set inconsistent for every checked format (CSV and numberedText included).
 
+`tests/test_issue_registry.py` checks `quality_issues.json` and `issue_registry.py`: every registered issue type is produced by some code and no code still uses an old key, format-inconsistency issues are set-level, malformed entries are rejected, recording an old key fails, labels follow the display rule, and both reports read summaries with old keys.
+
 `tests/test_blank_lines.py` checks that no tracked Python file in this folder has excess blank lines (PEP 8: at most 2 before top-level code, 1 before indented code, none at the end of a file); a failure names each file and line. Refactors that remove a function tend to leave its blank lines behind.
 
 `tests/test_trial_keys.py` checks the trial key and the aggregation tables keyed by it: the key shortens the model name (only the 8-digit release date is removed, so `claudehaiku4520251001` gives `claudehaiku45`) and makes the temperature a string; `set_report.py` and `generate_report.py` read summaries keyed by the current or the pre-2026-11-16 model name; a date-stamped model's item-level issue, per-file format issue, format-style counts, cleanup-rule counts and item counts all reach the quality output; reading the quality tables creates no entries; the first source file of an issue is kept; and an unknown issue type is rejected.
@@ -842,6 +846,7 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 - `reporting.py`: summarize.py's verbose analysis report (`-a -v`)
 - `file_io.py`: Writes summarize.py's summary files, and names and finds them (`<experiment|all>_<stamp>_` prefix, newest-file lookup used by `generate_report.py` and the `results_to_*.py` scripts)
 - `process_single_file.py`: Orchestrates single-file parsing (format detection, per-format parser dispatch via `PARSERS`, item cleanup/quality pipeline, filename metadata extraction)
+- `issue_registry.py`: The quality issue types from `quality_issues.json`: kebab-case keys, labels for reports, old keys translated
 - `format_registry.py`: Every per-format fact (extension, aliases, name, label, colour, inconsistency issue), read from `formats.json` and checked on load; lookups by extension or name ignore case
 - `format_detection.py`: Detects a file's intended format from its extension and validates/detects its actual content style
 - `json_parser.py`, `csv_parser.py`, `yaml_parser.py`, `html_parser.py`, `text_parser.py`, `markdown_parser.py`: Format-specific item extraction, one module per output format
@@ -865,3 +870,4 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 - `analyze_isolation.py`: Developer diagnostic script; analyzes `experiment.py` for state carryover risks
 - `models.json`: JSON configuration file with model shortcuts, colors, and provider settings
 - `formats.json`: The output formats: every per-format fact and the format instructions (see "Output Formats")
+- `quality_issues.json`: The quality issue types: key, old key, level, group, description, detecting function (see "Quality issue types")

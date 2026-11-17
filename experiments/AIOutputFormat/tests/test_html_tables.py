@@ -54,7 +54,7 @@ class HtmlTableTests(unittest.TestCase):
     def test_bold_inside_cells_still_uses_table_path(self):
         items, cleanups, issues = parse_html("<table><tr><td><b>Lion</b></td><td><b>Tiger</b></td></tr></table>")
         self.assertEqual(items, ["Lion", "Tiger"])
-        self.assertNotIn("HTML_Only_Bold_Tags", issues)
+        self.assertNotIn("html-only-bold-tags", issues)
 
     def test_lists_still_take_priority(self):
         items, _, _ = parse_html("<ul><li>Lion</li></ul><table><tr><td>Tiger</td></tr></table>")

@@ -8,6 +8,7 @@ from typing import List, Dict, Any
 
 from data_models import TrialKey, ItemCountKey, PromptAnalysisContext, ReportContext, IssueDisplaySpec
 from utils import calculate_statistics
+from issue_registry import issue_label
 
 
 def _safe_write(text: str) -> None:
@@ -65,13 +66,13 @@ def print_single_issue_type(spec: IssueDisplaySpec, prompt_data: dict, ctx: Prom
 def print_issue_type_breakdown(prompt_data: dict, ctx: PromptAnalysisContext) -> None:
     """Print per-issue-type breakdown for a prompt."""
     issue_display = [
-        IssueDisplaySpec("leading_punctuation", "Leading punctuation", True),
-        IssueDisplaySpec("trailing_punctuation", "Trailing punctuation", True),
-        IssueDisplaySpec("internal_punctuation", "Internal punctuation", True),
-        IssueDisplaySpec("exceeds_max_length", "Exceeds max length", False),
-        IssueDisplaySpec("preamble_leak", "Preamble leaks", False),
-        IssueDisplaySpec("markup_artifact", "Markup artifacts", False),
-        IssueDisplaySpec("repeated_chars", "Repeated characters", False),
+        IssueDisplaySpec("leading-punctuation", issue_label("leading-punctuation"), True),
+        IssueDisplaySpec("trailing-punctuation", issue_label("trailing-punctuation"), True),
+        IssueDisplaySpec("internal-punctuation", issue_label("internal-punctuation"), True),
+        IssueDisplaySpec("exceeds-max-length", issue_label("exceeds-max-length"), False),
+        IssueDisplaySpec("preamble-leak", issue_label("preamble-leak"), False),
+        IssueDisplaySpec("markup-artifact", issue_label("markup-artifact"), False),
+        IssueDisplaySpec("repeated-chars", issue_label("repeated-chars"), False),
     ]
     for spec in issue_display:
         print_single_issue_type(spec, prompt_data, ctx)
