@@ -3,7 +3,8 @@
     "purpose": "Every quality issue type summarize.py records, in the order _quality.json lists them. issue_registry.py reads this file; summarize.py records only these keys, and reports show issue_registry.issue_label(key).",
     "keys": "kebab-case since 2026-11-16. old_key is the name used before then; readers of older _quality.json and _results.json files translate it (issue_registry.current_issue_key).",
     "level": "item: an item in a file (the instance is the item); file: a whole output file (the instance is the file name); set: a trial set across its iterations.",
-    "group": "general, a format key (html, json, md, txt1), or cross-trial."
+    "group": "general, a format key (html, json, md, txt1), or cross-trial.",
+    "label": "Optional. How reports show the issue when the rule below would mislead; used for issues about one particular HTML tag, which is written as the tag (<li>, <b>). Without it the label is the key's words in title case, hyphens as spaces, format names as JSON, HTML, CSV, YAML, Markdown, Text, Numbered Text."
   },
   "issues": [
     {
@@ -245,6 +246,7 @@
     {
       "key": "html-only-bold-tags",
       "old_key": "HTML_Only_Bold_Tags",
+      "label": "HTML Only <b> Tags",
       "group": "html",
       "level": "file",
       "description": "HTML content uses only <b> tags to wrap items, with no other content tags. Invalid HTML structure; should use proper list tags.",
@@ -253,6 +255,7 @@
     {
       "key": "html-only-italic-tags",
       "old_key": "HTML_Only_Italic_Tags",
+      "label": "HTML Only <i> Tags",
       "group": "html",
       "level": "file",
       "description": "HTML content uses only <i> tags to wrap items, with no other content tags. Invalid HTML structure; should use proper list tags.",
@@ -261,6 +264,7 @@
     {
       "key": "html-only-emphasis-tags",
       "old_key": "HTML_Only_Emphasis_Tags",
+      "label": "HTML Only <em> Tags",
       "group": "html",
       "level": "file",
       "description": "HTML content uses only <em> tags to wrap items, with no other content tags. Invalid HTML structure; should use proper list tags.",
@@ -269,6 +273,7 @@
     {
       "key": "html-only-underline-tags",
       "old_key": "HTML_Only_Underline_Tags",
+      "label": "HTML Only <u> Tags",
       "group": "html",
       "level": "file",
       "description": "HTML content uses only <u> tags to wrap items, with no other content tags. Invalid HTML structure; should use proper list tags.",
@@ -277,6 +282,7 @@
     {
       "key": "html-only-pre-tags",
       "old_key": "HTML_Only_Pre_Tags",
+      "label": "HTML Only <pre> Tags",
       "group": "html",
       "level": "file",
       "description": "HTML content uses only <pre> tags to wrap items, with no other content tags. Invalid HTML structure for a list; items are extracted line-by-line from the preformatted block.",
@@ -284,6 +290,7 @@
     },
     {
       "key": "items-not-in-li",
+      "label": "Items Not In <li> Tags",
       "group": "html",
       "level": "file",
       "description": "Items are placed directly inside a <ul> or <ol> tag as bare text, without being wrapped in <li> elements. Items are extracted by splitting the container's text content on newlines.",

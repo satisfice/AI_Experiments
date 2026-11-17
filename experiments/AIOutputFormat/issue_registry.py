@@ -31,6 +31,7 @@ class IssueType:
     description: str
     detected_by: str
     old_key: Optional[str] = None
+    label: Optional[str] = None     # set where the generated label would mislead (tag names)
 
 
 REQUIRED_FIELDS = ("key", "level", "group", "description", "detected_by")
@@ -59,7 +60,7 @@ def _issue_type(entry: dict) -> IssueType:
     if problem:
         raise ValueError(f"quality_issues.json: issue '{entry.get('key', '?')}' {problem}")
     return IssueType(entry["key"], entry["level"], entry["group"], entry["description"], entry["detected_by"],
-                     entry.get("old_key"))
+                     entry.get("old_key"), entry.get("label"))
 
 
 def load_issue_types(registry: Optional[dict] = None) -> List[IssueType]:
@@ -112,7 +113,11 @@ def _label_word(word: str) -> str:
 
 
 def issue_label(key: str) -> str:
-    """How reports show an issue: its words in title case, hyphens as spaces, and format names
-    as their labels ('inconsistent-json-format' -> 'Inconsistent JSON Format',
-    'txt1-no-numbers' -> 'Numbered Text No Numbers'). Old keys are translated first."""
-    return " ".join(_label_word(word) for word in current_issue_key(key).split("-"))
+    """How reports show an issue: the registry's label if it has one (issues about one HTML
+    tag: 'items-not-in-li' -> 'Items Not In <li> Tags'), otherwise its words in title case,
+    hyphens as spaces, and format names as their labels ('inconsistent-json-format' ->
+    'Inconsistent JSON Format', 'txt1-no-numbers' -> 'Numbered Text No Numbers'). Old keys
+    are translated first. The label is plain text: escape it for HTML or Markdown."""
+    current = current_issue_key(key)
+    override = next((issue.label for issue in ISSUES if issue.key == current and issue.label), None)
+    return override or " ".join(_label_word(word) for word in current.split("-"))

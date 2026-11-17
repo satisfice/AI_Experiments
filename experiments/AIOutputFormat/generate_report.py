@@ -1486,17 +1486,19 @@ def _build_cleanup_indicator(quality_data, trial_key):
         return ' | <span style="color: #aaa; cursor: default;">Cleanup</span>'
 
     # Build HTML tooltip content: quality issues in bold first, then cleanup rules.
-    # Use raw strings in tooltip_lines (no pre-escaping); html_mod.escape() is
-    # applied once to the assembled HTML for safe embedding in the attribute value.
+    # Each line's text is escaped as it is added; html_mod.escape() is applied again to the
+    # assembled HTML for safe embedding in the attribute value.
     # JavaScript's getAttribute() decodes the entities, then innerHTML renders the HTML.
+    # Labels and rules are escaped first: they can contain '<' (issue labels name HTML tags,
+    # 'Items Not In <li> Tags'), which innerHTML would otherwise render as markup.
     tooltip_lines = []
     for issue in quality_issues:
-        tooltip_lines.append(f'<b>{issue}</b>')
+        tooltip_lines.append(f'<b>{html_mod.escape(issue)}</b>')
     if cleanup_rules:
         if quality_issues:
             tooltip_lines.append('<span style="display:block;margin-top:4px"></span>')
         for rule in cleanup_rules:
-            tooltip_lines.append(rule)
+            tooltip_lines.append(html_mod.escape(rule))
     tooltip_html = html_mod.escape('<br>'.join(tooltip_lines))
     color = "red" if quality_issues else "#555"
     return (

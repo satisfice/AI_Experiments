@@ -71,14 +71,29 @@ class LabelTests(unittest.TestCase):
                     "inconsistent-md-format": "Inconsistent Markdown Format",
                     "inconsistent-yaml-format": "Inconsistent YAML Format",
                     "inconsistent-csv-format": "Inconsistent CSV Format",
-                    "txt1-no-numbers": "Numbered Text No Numbers", "html-only-bold-tags": "HTML Only Bold Tags",
+                    "txt1-no-numbers": "Numbered Text No Numbers", "single-span-tag": "Single Span Tag",
                     "markdown-cleanup-partially-bold-line": "Markdown Cleanup Partially Bold Line"}
         self.assertEqual(expected, {key: issue_label(key) for key in expected})
 
     def test_old_key_gets_the_same_label(self):
-        self.assertEqual("HTML Only Bold Tags", issue_label("HTML_Only_Bold_Tags"))
+        self.assertEqual("HTML Only <b> Tags", issue_label("HTML_Only_Bold_Tags"))
         self.assertEqual("html-only-bold-tags", current_issue_key("HTML_Only_Bold_Tags"))
         self.assertEqual("single lines", current_issue_key("single lines"))  # not an issue key
+
+    def test_tag_issues_name_the_tag(self):
+        expected = {"items-not-in-li": "Items Not In <li> Tags", "html-only-bold-tags": "HTML Only <b> Tags",
+                    "html-only-italic-tags": "HTML Only <i> Tags", "html-only-emphasis-tags": "HTML Only <em> Tags",
+                    "html-only-underline-tags": "HTML Only <u> Tags", "html-only-pre-tags": "HTML Only <pre> Tags"}
+        self.assertEqual(expected, {key: issue_label(key) for key in expected})
+
+    def test_labels_escaped_in_both_reports(self):
+        tooltip = generate_report._build_cleanup_indicator(
+            {"m": {"None": {"HTML": {"soft": {"exp": {"animals": {
+                "items-not-in-li": [{"instance": "f-01.html", "source": "f-01.html"}]}}}}}}},
+            TrialKey("m", "None", "HTML", "soft", "exp", "animals"))
+        self.assertIn("Items Not In &amp;lt;li&amp;gt; Tags", tooltip)   # escaped twice: text, then attribute
+        self.assertNotIn("&lt;li&gt; Tags", tooltip.replace("&amp;lt;li&amp;gt; Tags", ""))
+        self.assertEqual("Items Not In &lt;li&gt; Tags", set_report.markdown_label("items-not-in-li"))
 
 
 class OldSummaryTests(unittest.TestCase):

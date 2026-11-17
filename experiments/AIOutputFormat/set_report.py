@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional
 
 from config import abbreviate_model_name, summary_model_keys
-from issue_registry import normalize_issue_keys, normalize_issue_list
+from issue_registry import issue_label, issue_level, normalize_issue_keys, normalize_issue_list
 from file_io import QUALITY_FILENAME, companion_path, find_results_file
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -460,7 +460,8 @@ def set_heading(s: TrialSet) -> List[str]:
                  f"mean {statistics.mean(counts):.1f}, StDev {stdev}")
     styles = s.quality.get("formatIssues") or Counter(t["metadata"].get("formatStyle", "unknown") for t in s.trials)
     # summarize.py's formatIssues counts both the format style and file-level flags per trial
-    lines.append("- Format styles and flags (trials): " + ", ".join(f"{style} ({n})" for style, n in sorted(styles.items())))
+    lines.append("- Format styles and flags (trials): " + ", ".join(f"{_style_or_issue(style)} ({n})"
+                                                                     for style, n in sorted(styles.items())))
     if s.pre_fix_trials():
         lines.append(f"- **Temperature warning:** {s.pre_fix_trials()} of {s.size} trials ran at the "
                      "default temperature (written before the fix)")
@@ -507,6 +508,19 @@ def group_table(group: str, tallies: Dict[str, RuleTally], set_size: int) -> Lis
     return lines + [""]
 
 
+def markdown_label(issue: str) -> str:
+    """An issue's report label (issue_registry.issue_label) for Markdown: '<' and '>' as
+    entities, so a tag name ('Items Not In <li> Tags') shows as text instead of being read
+    as HTML."""
+    return issue_label(issue).replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _style_or_issue(name: str) -> str:
+    """A formatIssues entry for the styles line: a format style ('single lines') as it is,
+    a file-level issue key as its label."""
+    return markdown_label(name) if issue_level(name) else name
+
+
 def _example(instance: dict) -> str:
     text = str(instance.get("instance", "")).replace("|", "\\|").replace("\n", "\\n")
     source = instance.get("source")
@@ -518,10 +532,10 @@ def quality_table(s: TrialSet) -> List[str]:
     if not issues:
         return ["No quality issues.", ""]
     lines = ["**Quality issues**", "", "| Issue | Instances | Examples |", "|---|---:|---|"]
-    for issue, instances in sorted(issues.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+    for issue, instances in sorted(issues.items(), key=lambda kv: (-len(kv[1]), issue_label(kv[0]))):
         examples = "; ".join(_example(i) for i in instances[:MAX_EXAMPLES])
         more = f"; and {len(instances) - MAX_EXAMPLES} more" if len(instances) > MAX_EXAMPLES else ""
-        lines.append(f"| {issue} | {len(instances)} | {examples}{more} |")
+        lines.append(f"| {markdown_label(issue)} | {len(instances)} | {examples}{more} |")
     return lines + [""]
 
 
