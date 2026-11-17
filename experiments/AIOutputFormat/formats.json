@@ -5,6 +5,7 @@
     "label": "Text",
     "color": "#1f77b4",
     "inconsistency_issue": "inconsistent-txt-format",
+    "hard_spec": {"fence": null, "layout": "one-per-line", "markers": "none"},
     "soft": "Return the results in plain text format.",
     "hard": "Return the results in plain text format. Put each item, uncapitalized, on its own line. Do not include bullet markers, leading numbers, or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe). Do not put the output in a code block or use ``` anywhere."},
   "txt1": {
@@ -13,6 +14,7 @@
     "label": "Numbered Text",
     "color": "#2ca02c",
     "inconsistency_issue": "inconsistent-txt1-format",
+    "hard_spec": {"fence": null, "layout": "one-per-line", "markers": "number-period"},
     "soft": "Return the results in plain text format, with leading numbers before each item.",
     "hard": "Return the results in plain text format. Put each item, uncapitalized, on its own line, with a leading number, a period, and a space before it. Do not include any other markers or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe). Do not put the output in a code block or use ``` anywhere."},
   "md": {
@@ -21,6 +23,7 @@
     "label": "Markdown",
     "color": "#d62728",
     "inconsistency_issue": "inconsistent-md-format",
+    "hard_spec": {"fence": null, "layout": "one-per-line", "markers": "hyphen"},
     "soft": "Return the results in markdown format.",
     "hard": "Return the results in markdown format. Put each item, uncapitalized, on its own line, with a leading hyphen before it. Do not include any other markers or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe). Do not put the output in a code block or use ``` anywhere."},
   "json": {
@@ -29,6 +32,7 @@
     "label": "JSON",
     "color": "#ff7f0e",
     "inconsistency_issue": "inconsistent-json-format",
+    "hard_spec": {"fence": "json", "layout": "one-per-line", "shape": "items-object"},
     "soft": "Return the results as JSON format.",
     "hard": "Return the results in JSON format, as an object with a single key, \"items\", whose value is an array. Put each item, uncapitalized and in quotes, on its own line, followed by a comma (except the last item). Put the output in a fenced code block: a line containing only ```json before it, and a line containing only ``` after it."},
   "yml": {
@@ -38,6 +42,7 @@
     "label": "YAML",
     "color": "#9467bd",
     "inconsistency_issue": "inconsistent-yaml-format",
+    "hard_spec": {"fence": "yaml", "layout": "one-per-line", "markers": "hyphen"},
     "soft": "Return the results in YAML format.",
     "hard": "Return the results in YAML format. Make each item a list item, uncapitalized, on its own line, preceded by a single hyphen. Do not include any other markers, numbers, or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe). Put the output in a fenced code block: a line containing only ```yaml before it, and a line containing only ``` after it."},
   "csv": {
@@ -46,6 +51,7 @@
     "label": "CSV",
     "color": "#e377c2",
     "inconsistency_issue": "inconsistent-csv-format",
+    "hard_spec": {"fence": "csv", "layout": "one-line", "trailing_comma": false},
     "soft": "Return the results in CSV format.",
     "hard": "Return the results in CSV format. Put all of the items, uncapitalized, on one line, separated by commas, with no comma after the last item. Do not include any other markers or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe). Put the output in a fenced code block: a line containing only ```csv before it, and a line containing only ``` after it."},
   "html": {
@@ -54,6 +60,7 @@
     "label": "HTML",
     "color": "#8c564b",
     "inconsistency_issue": "inconsistent-html-format",
+    "hard_spec": {"fence": "html", "layout": "one-per-line", "markers": "none", "structure": ["html", "body", "ul", "li"]},
     "soft": "Return the results in HTML.",
     "hard": "Return the results in HTML. Enclose the items, uncapitalized and unnumbered, in list tags, with each on its own line. Enclose the set of items in opening and closing unordered list tags. Enclose the unordered list in opening and closing body tags. Enclose the body in opening and closing html tags. Put the output in a fenced code block: a line containing only ```html before it, and a line containing only ``` after it."}
 }

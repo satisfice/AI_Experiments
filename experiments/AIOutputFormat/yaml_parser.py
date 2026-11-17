@@ -98,6 +98,9 @@ def parse_yaml(content):
             # Plain text list: one item per line
             items = [line.strip() for line in lines if line.strip()]
             cleanups.append("YAML-Plain-Text-Detection")
+            # No YAML list at all: the requested format is missing (a quality problem for
+            # a YAML trial, soft or hard), like html-no-markup for HTML.
+            quality_issues.append("yaml-no-markup")
         else:
             data = yaml.safe_load(content)
             items = _yaml_data_to_items(data, cleanups)

@@ -807,3 +807,13 @@ CLAUDE: Two-tier standard proposed: soft = only a missing format is a quality pr
 - formats.json: hard csv and html now ask for a fenced code block (```csv / ```html), like json and yml; txt, txt1, md stay unfenced. Fixed "in a opening" in hard html.
 - Snapshot re-recorded: only the hard csv/html prompt lengths changed (351->413, 379->440). 149 tests pass. README revision note.
 - Next: confirm the hard-spec requirements per format before building the checks. YAML yaml-no-markup approved earlier.
+
+USER: (hard spec) 1. yes (the requirement list is the spec). 2. Keep track of issues per trial. 3. Yes (no soft missing-format check for CSV, Markdown, Text).
+
+CLAUDE: Done.
+- formats.json: hard_spec per format (fence, layout, markers, JSON shape, CSV trailing comma, HTML structure).
+- hard_spec.py (new): checks a hard trial against its spec; each breach is a file-level hard-spec-* issue in formatIssues (10 types). When the format is missing (html-no-markup, txt1-no-numbers, yaml-no-markup, parse-failed) only capitals and fences are judged. Soft trials are not checked.
+- yaml-no-markup (new) from the YAML plain-text path.
+- Registry: 11 new issue types. tests/test_hard_spec.py (10 tests); 159 tests pass. CodeScene: hard_spec.py and its tests 10.
+- Check on the 1,120 hard animals_2611 files from 2026-11-12 (written under earlier wording): CSV all missing-fence and trailing-comma (old prompt asked for a comma after every item), JSON all wrong-json-shape (key "animals", not "items"), Markdown all unwanted-fence (old prompt asked for a fence), HTML all missing-fence (old prompt forbade one); YAML, Text, Numbered Text met the spec. Files inspected to confirm the checks are right.
+- README: soft and hard standards, hard_spec field, module and tests.

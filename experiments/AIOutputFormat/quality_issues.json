@@ -3,7 +3,7 @@
     "purpose": "Every quality issue type summarize.py records, in the order _quality.json lists them. issue_registry.py reads this file; summarize.py records only these keys, and reports show issue_registry.issue_label(key).",
     "keys": "kebab-case since 2026-11-16. old_key is the name used before then; readers of older _quality.json and _results.json files translate it (issue_registry.current_issue_key).",
     "level": "item: an item in a file (the instance is the item); file: a whole output file (the instance is the file name); set: a trial set across its iterations.",
-    "group": "general, a format key (html, json, md, txt1), or cross-trial.",
+    "group": "general, a format key (html, json, md, txt1, yml), cross-trial, or hard-spec (departures from a hard prompt's specification, formats.json hard_spec; hard trials only).",
     "label": "Optional. How reports show the issue when the rule below would mislead; used for issues about one particular HTML tag, which is written as the tag (<li>, <b>). Without it the label is the key's words in title case, hyphens as spaces, format names as JSON, HTML, CSV, YAML, Markdown, Text, Numbered Text.",
     "retired": "Optional date. The issue is no longer recorded (summarize.py rejects it) but stays here so summaries written before then can be read; readers drop retired issues, since they are no longer counted as quality problems."
   },
@@ -114,6 +114,13 @@
       "level": "file",
       "description": "File uses .txt1 format (expected to have numbered items) but contains no items with leading numbers. Indicates unexpected response format.",
       "detected_by": "parse_txt1"
+    },
+    {
+      "key": "yaml-no-markup",
+      "level": "file",
+      "group": "yml",
+      "description": "A YAML trial's response is plain lines with no YAML list markers: the requested format is missing (soft or hard). The lines are still taken as items.",
+      "detected_by": "parse_yaml (plain-text list path, with the YAML-Plain-Text-Detection cleanup)"
     },
     {
       "key": "html-no-markup",
@@ -347,6 +354,76 @@
       "level": "file",
       "description": "JSON no repair can parse; as a last resort every quoted string containing a letter or digit is taken, in order.",
       "detected_by": "parse_json (string salvage)"
+    },
+    {
+      "key": "hard-spec-capitalized",
+      "level": "file",
+      "group": "hard-spec",
+      "description": "Hard prompt: an item is capitalized (every hard prompt asks for uncapitalized items).",
+      "detected_by": "hard_spec.py _capitalized (the Lowercase cleanup ran)"
+    },
+    {
+      "key": "hard-spec-missing-fence",
+      "level": "file",
+      "group": "hard-spec",
+      "description": "Hard prompt for JSON, YAML, CSV or HTML: the output is not in a fenced code block opened by a line containing only ```json, ```yaml, ```csv or ```html.",
+      "detected_by": "hard_spec.py _missing_fence"
+    },
+    {
+      "key": "hard-spec-unwanted-fence",
+      "level": "file",
+      "group": "hard-spec",
+      "description": "Hard prompt for Text, Numbered Text or Markdown: the output uses a code block or ``` anywhere.",
+      "detected_by": "hard_spec.py _unwanted_fence"
+    },
+    {
+      "key": "hard-spec-items-share-lines",
+      "level": "file",
+      "group": "hard-spec",
+      "description": "Hard prompt: items are not each on their own line (all formats but CSV).",
+      "detected_by": "hard_spec.py _items_share_lines"
+    },
+    {
+      "key": "hard-spec-multiple-lines",
+      "level": "file",
+      "group": "hard-spec",
+      "description": "Hard CSV prompt: the items are not all on one line.",
+      "detected_by": "hard_spec.py _multiple_lines"
+    },
+    {
+      "key": "hard-spec-trailing-comma",
+      "level": "file",
+      "group": "hard-spec",
+      "description": "Hard CSV prompt: a comma after the last item.",
+      "detected_by": "hard_spec.py _trailing_comma"
+    },
+    {
+      "key": "hard-spec-unwanted-markers",
+      "level": "file",
+      "group": "hard-spec",
+      "description": "Hard prompt for Text or HTML: items carry bullets or numbers (Text: no bullet markers or leading numbers; HTML: unnumbered).",
+      "detected_by": "hard_spec.py _unwanted_markers"
+    },
+    {
+      "key": "hard-spec-wrong-markers",
+      "level": "file",
+      "group": "hard-spec",
+      "description": "Hard prompt: an item line lacks the required marker: \"N. \" for Numbered Text, \"- \" for Markdown and YAML.",
+      "detected_by": "hard_spec.py _wrong_markers"
+    },
+    {
+      "key": "hard-spec-wrong-structure",
+      "level": "file",
+      "group": "hard-spec",
+      "description": "Hard HTML prompt: items are not in <li> tags inside <ul>, <body> and <html> (judged by the tags the items were extracted from).",
+      "detected_by": "hard_spec.py _wrong_structure"
+    },
+    {
+      "key": "hard-spec-wrong-json-shape",
+      "level": "file",
+      "group": "hard-spec",
+      "description": "Hard JSON prompt: the output is not an object with a single key, \"items\", whose value is an array.",
+      "detected_by": "hard_spec.py _wrong_json_shape"
     }
   ]
 }

@@ -19,6 +19,7 @@ from process_single_file import (
     is_standard_filename
 )
 from format_registry import format_name, matches_format
+from hard_spec import HardSpecTrial, hard_spec_breaches, hard_spec_for
 from parsing_common import strip_unbalanced_codefence
 from data_models import Trial, AggregationState, TrialKey, ItemCountKey
 from cli_helpers import matches_model_pattern
@@ -291,7 +292,21 @@ def _parse_and_build_file_metadata(
     # Merge filename metadata
     metadata.update(filename_metadata)
     metadata.update(_duplicate_counts(items))
+    _add_hard_spec_issues(metadata, content, ext, source_items)
     return items, metadata, source_items
+
+
+def _add_hard_spec_issues(metadata: dict, content: str, ext: str, source_items: List[str]) -> None:
+    """For a hard-prompt trial, add each breach of its format's hard specification
+    (hard_spec.py, formats.json hard_spec) to formatIssues, so it is recorded per trial."""
+    spec = hard_spec_for(ext)
+    if metadata.get("formatHardness") != "hard" or not spec:
+        return
+    trial = HardSpecTrial(content, source_items, set(metadata.get("cleanup", {})),
+                          set(metadata.get("formatIssues", [])), spec)
+    breaches = hard_spec_breaches(trial)
+    if breaches:
+        metadata.setdefault("formatIssues", []).extend(breaches)
 
 
 def _finish_metadata(metadata: dict, call_metadata: Optional[dict], content: str) -> dict:
