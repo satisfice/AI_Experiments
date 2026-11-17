@@ -840,3 +840,7 @@ CLAUDE: Scanned all 12 transcripts (7 projects). Nothing to add: the frequent re
 USER: Remove all six
 
 CLAUDE: Removed Bash(python:*), Bash(python3:*), Bash(../../.venv/Scripts/python *), Bash(.venv/Scripts/python *), Bash(cp *), Bash(mkdir *) from .claude/settings.local.json (33 rules remain, JSON valid). Pointed out remaining rules with side effects: pip install:*, git add:*, git commit:*, and the exact venv/Scripts/python format_runner.py -v. claude_errors.log resolution updated.
+
+USER: Remove pip install and the format_runner rule
+
+CLAUDE: Removed Bash(pip install:*) and Bash(venv/Scripts/python format_runner.py -v) from .claude/settings.local.json (31 rules remain, JSON valid).
