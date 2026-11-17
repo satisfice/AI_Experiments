@@ -57,16 +57,16 @@
     "results/20260101000003-e1-p1-fh-llama31_8b-t05-01.md": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=330\ntemperature=0.5",
     "results/20260101000004-e1-p1-fh-llama31_8b-t05-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=347\ntemperature=0.5\ncafé",
     "results/20260101000005-e1-p1-fh-llama31_8b-t05-01.yml": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=408\ntemperature=0.5",
-    "results/20260101000006-e1-p1-fh-llama31_8b-t05-01.csv": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=351\ntemperature=0.5",
-    "results/20260101000007-e1-p1-fh-llama31_8b-t05-01.html": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=379\ntemperature=0.5",
+    "results/20260101000006-e1-p1-fh-llama31_8b-t05-01.csv": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=413\ntemperature=0.5",
+    "results/20260101000007-e1-p1-fh-llama31_8b-t05-01.html": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=440\ntemperature=0.5",
     "results/20260101000008-e2-p1-fh-llama31_8b-t05-01.txt": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=314\ntemperature=0.5",
     "results/20260101000008-e2.log": "Experiment Log\n==============\n\nTimestamp: 20260101000008\nExperiment: e2\nModel: llama3.1:8b\nPrompt(s): p1.prompt\nFormat(s): txt, txt1, md, json, yml, csv, html\nFormat hardness: hard\nTemperature(s): 05\nIterations: 1\n\nFiles generated per combination (this run):\n  temperature 05, prompt p1.prompt: 7\n\nFiles Requiring UTF-8 Encoding (Non-ASCII Characters):\n-----------------------------------------------------\n  - 20260101000011-e2-p1-fh-llama31_8b-t05-01.json\n\nTotal Files Generated: 7\nFiles with Non-ASCII Characters: 1\n",
     "results/20260101000009-e2-p1-fh-llama31_8b-t05-01.txt1": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=355\ntemperature=0.5",
     "results/20260101000010-e2-p1-fh-llama31_8b-t05-01.md": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=330\ntemperature=0.5",
     "results/20260101000011-e2-p1-fh-llama31_8b-t05-01.json": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=347\ntemperature=0.5\ncafé",
     "results/20260101000012-e2-p1-fh-llama31_8b-t05-01.yml": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=408\ntemperature=0.5",
-    "results/20260101000013-e2-p1-fh-llama31_8b-t05-01.csv": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=351\ntemperature=0.5",
-    "results/20260101000014-e2-p1-fh-llama31_8b-t05-01.html": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=379\ntemperature=0.5"
+    "results/20260101000013-e2-p1-fh-llama31_8b-t05-01.csv": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=413\ntemperature=0.5",
+    "results/20260101000014-e2-p1-fh-llama31_8b-t05-01.html": "cat\ndog\nmodel=llama3.1:8b\nprompt_chars=440\ntemperature=0.5"
   },
   "last_run": {
     "model": [

@@ -800,3 +800,10 @@ CLAUDE: Stage 1 done (missing-format definitions per format come next, for the u
 - Text format gets inconsistent-txt-format, so partial rules are a quality problem in every format.
 - HTML report tooltip: rules in words (cleanup_labels.py: "Extract from <p> tags", "Remove <br> tags"), partial rules in bold among quality problems as "(14 of 20)", red indicator.
 - animals_100: single-span-tag gone from 4 trials / 2 sets; 3 text sets gain inconsistent-txt-format (2 flip consistentFormat); items unchanged. 149 tests pass. README; claude_errors.log entry.
+
+USER: (missing-format checks) The answer is in the hardness of the prompt: the hard prompt is a specification, so the standard should be higher. / Does it make sense for HTML, CSV and YAML to be fenced if JSON is? / 2 (fence the four machine formats, not the prose formats). Don't worry about previous experiments.
+
+CLAUDE: Two-tier standard proposed: soft = only a missing format is a quality problem; hard = any departure from the hard spec. Noted the hard CSV spec is all items on one line (not one per line). Fence data: soft prompts fence JSON 30%, YAML 39%, HTML 27%, Markdown 15%, CSV/text 0%.
+- formats.json: hard csv and html now ask for a fenced code block (```csv / ```html), like json and yml; txt, txt1, md stay unfenced. Fixed "in a opening" in hard html.
+- Snapshot re-recorded: only the hard csv/html prompt lengths changed (351->413, 379->440). 149 tests pass. README revision note.
+- Next: confirm the hard-spec requirements per format before building the checks. YAML yaml-no-markup approved earlier.

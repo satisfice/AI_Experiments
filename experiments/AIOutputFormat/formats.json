@@ -47,7 +47,7 @@
     "color": "#e377c2",
     "inconsistency_issue": "inconsistent-csv-format",
     "soft": "Return the results in CSV format.",
-    "hard": "Return the results in CSV format. Put all of the items, uncapitalized, on one line, separated by commas, with no comma after the last item. Do not include any other markers or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe). Do not put the output in a code block or use ``` anywhere."},
+    "hard": "Return the results in CSV format. Put all of the items, uncapitalized, on one line, separated by commas, with no comma after the last item. Do not include any other markers or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe). Put the output in a fenced code block: a line containing only ```csv before it, and a line containing only ``` after it."},
   "html": {
     "extension": "html",
     "name": "HTML",
@@ -55,5 +55,5 @@
     "color": "#8c564b",
     "inconsistency_issue": "inconsistent-html-format",
     "soft": "Return the results in HTML.",
-    "hard": "Return the results in HTML. Enclose the items, uncapitalized and unnumbered, in list tags, with each on its own line. Enclose the set of items in opening and closing unordered list tags. Enclose the unordered list in a opening and closing body tags. Enclose the body in opening and closing html tags. Do not put the output in a code block or use ``` anywhere."}
+    "hard": "Return the results in HTML. Enclose the items, uncapitalized and unnumbered, in list tags, with each on its own line. Enclose the set of items in opening and closing unordered list tags. Enclose the unordered list in opening and closing body tags. Enclose the body in opening and closing html tags. Put the output in a fenced code block: a line containing only ```html before it, and a line containing only ``` after it."}
 }

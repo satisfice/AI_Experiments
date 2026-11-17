@@ -144,6 +144,8 @@ The hard instructions were revised on 2026-11-12. Hard-hardness outputs written 
 - Wording fixes: a comma splice in txt1 and a double space and missing "or" in yml.
 - **Code fences**: every hard instruction now says whether to fence, in plain words rather than "codefenced". json and yml must be in a fenced code block opened by a line containing only ```` ```json ```` or ```` ```yaml ````. txt, txt1, md, csv and html must not use a code block or ```` ``` ````. Before, only md, json and yml asked for a fence, and the rest said nothing. md is no longer fenced, because fenced markdown displays as code rather than as a list.
 
+Revised again on 2026-11-17: the fence rule now follows one principle, **the four machine formats (json, yml, csv, html) are fenced and the prose formats (txt, txt1, md) are not**. csv and html, which had said not to use a code block, now ask for a fenced code block opened by a line containing only ```` ```csv ```` or ```` ```html ````. html's "in a opening and closing body tags" now reads "in opening and closing body tags". Hard csv and html outputs written before then used the earlier wording; start a new experiment name for runs with the new wording.
+
 ### API Keys
 
 For OpenAI and Anthropic models, set the following environment variables:
