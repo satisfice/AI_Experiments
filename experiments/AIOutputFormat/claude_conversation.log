@@ -836,3 +836,7 @@ CLAUDE: ~/.claude/scripts is now a git repository (.gitignore for bytecode cache
 USER: /fewer-permission-prompts
 
 CLAUDE: Scanned all 12 transcripts (7 projects). Nothing to add: the frequent read-only commands are auto-allowed (grep, head, sed, cat, ls, sort, cut, wc, uniq, diff, ...), git read-only subcommands are excluded by design, python/npx/awk are code execution, git add/commit, cp, rm, mkdir, curl, git checkout/stash write; the CodeScene MCP tools (score 270, review 125, safeguard 46) are already in .claude/settings.json. Flagged that settings.local.json allows python/python3/venv python and cp/mkdir by wildcard (code execution, writes), two of them added by Claude today; claude_errors.log entry; awaiting the user's decision.
+
+USER: Remove all six
+
+CLAUDE: Removed Bash(python:*), Bash(python3:*), Bash(../../.venv/Scripts/python *), Bash(.venv/Scripts/python *), Bash(cp *), Bash(mkdir *) from .claude/settings.local.json (33 rules remain, JSON valid). Pointed out remaining rules with side effects: pip install:*, git add:*, git commit:*, and the exact venv/Scripts/python format_runner.py -v. claude_errors.log resolution updated.
