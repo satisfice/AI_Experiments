@@ -832,3 +832,7 @@ CLAUDE: Transcripts record a permissionDecision for every tool call (source conf
 USER: git init ~/.claude/scripts so CodeScene can check it
 
 CLAUDE: ~/.claude/scripts is now a git repository (.gitignore for bytecode caches); permission_report.py committed (ddbd8b6). CodeScene 9.24 (nested conditionals, mean complexity): one helper for message blocks, now 10; safeguard passed; committed (refactor). Report output unchanged apart from new calls in this session.
+
+USER: /fewer-permission-prompts
+
+CLAUDE: Scanned all 12 transcripts (7 projects). Nothing to add: the frequent read-only commands are auto-allowed (grep, head, sed, cat, ls, sort, cut, wc, uniq, diff, ...), git read-only subcommands are excluded by design, python/npx/awk are code execution, git add/commit, cp, rm, mkdir, curl, git checkout/stash write; the CodeScene MCP tools (score 270, review 125, safeguard 46) are already in .claude/settings.json. Flagged that settings.local.json allows python/python3/venv python and cp/mkdir by wildcard (code execution, writes), two of them added by Claude today; claude_errors.log entry; awaiting the user's decision.
