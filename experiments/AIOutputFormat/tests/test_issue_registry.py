@@ -7,6 +7,7 @@ Run (from experiments/AIOutputFormat):
     python -m unittest tests.test_issue_registry -v
 """
 
+import re
 import subprocess
 import sys
 import unittest
@@ -22,6 +23,13 @@ from data_models import QualityContext, TrialKey  # noqa: E402
 from format_registry import inconsistency_issue_formats  # noqa: E402
 from issue_registry import ISSUES, current_issue_key, issue_label, issue_level  # noqa: E402
 
+# How detectors emit issue keys: quality_issues.append("..."), a (counts, quality_issues, "...")
+# table row, an ('b', '...') tag table row, or appending to a trial's formatIssues.
+EMIT_PATTERNS = [re.compile(r"""quality_issues\.append\(\s*["']([^"']+)["']"""),
+                 re.compile(r"""\(counts\[[^]]+\],\s*quality_issues,\s*["']([^"']+)["']\)"""),
+                 re.compile(r"""\(\s*'[a-z]+',\s*'([a-z-]+-tags)'\)"""),
+                 re.compile(r"""["']formatIssues["'],\s*\[\]\)\.append\(\s*["']([^"']+)["']""")]
+
 ENTRY = {"key": "x-y", "level": "file", "group": "general", "description": "d", "detected_by": "f"}
 
 
@@ -36,8 +44,43 @@ class RegistryTests(unittest.TestCase):
 
     def test_every_registered_issue_is_produced_somewhere(self):
         text = source_text()
-        missing = [i.key for i in ISSUES if f'"{i.key}"' not in text and f"'{i.key}'" not in text]
+        missing = [i.key for i in ISSUES if not i.retired and f'"{i.key}"' not in text and f"'{i.key}'" not in text]
         self.assertEqual([], missing, "registered issue types no code records (stale entries?)")
+
+    def test_retired_issues_are_not_produced(self):
+        text = source_text()
+        self.assertEqual({"single-span-tag"}, set(issue_registry.RETIRED))
+        produced = [k for k in issue_registry.RETIRED if f'"{k}"' in text or f"'{k}'" in text]
+        self.assertEqual([], produced)
+        self.assertNotIn("single-span-tag", issue_registry.ISSUE_TYPES)
+
+    def test_every_issue_code_emits_is_registered(self):
+        """The other direction: issue strings the detectors emit are all registered (and not
+        retired). markdown-malformed-bold-and-italic was missing until 2026-11-17."""
+        emitted = set()
+        for pattern in EMIT_PATTERNS:
+            emitted.update(pattern.findall(source_text()))
+        self.assertGreater(len(emitted), 25)
+        self.assertEqual(set(), emitted - set(issue_registry.ISSUE_TYPES))
+
+    def test_markdown_malformed_line_is_recorded(self):
+        from markdown_parser import parse_md
+        _, _, issues = parse_md("***lion___\n- tiger\n")
+        self.assertIn("markdown-malformed-bold-and-italic", issues)
+        quality = QualityContext(issue_types=frozenset(issue_registry.ISSUE_TYPES))
+        quality.record(TrialKey("m", "None", "markdown", "soft", "exp", "animals"), issues[0], "f", "f")
+
+    def test_items_in_p_tags_raise_no_quality_issue(self):
+        from html_parser import parse_html
+        items, cleanups, issues = parse_html("<html><body><p>lion</p><p>tiger</p><p>zebra</p></body></html>")
+        self.assertEqual(["lion", "tiger", "zebra"], items)
+        self.assertIn("Extract-From-P-Tags", cleanups)
+        self.assertEqual([], issues)
+
+    def test_old_summaries_drop_retired_issues(self):
+        entry = {"single-span-tag": [{"instance": "f"}], "preamble_leak": [], "formatIssues": {}}
+        self.assertEqual({"preamble-leak": [], "formatIssues": {}}, issue_registry.normalize_issue_keys(entry))
+        self.assertEqual(["html-no-markup"], issue_registry.normalize_issue_list(["single-span-tag", "html_no_markup"]))
 
     def test_old_keys_no_longer_in_code(self):
         text = source_text()
@@ -90,10 +133,36 @@ class LabelTests(unittest.TestCase):
         tooltip = generate_report._build_cleanup_indicator(
             {"m": {"None": {"HTML": {"soft": {"exp": {"animals": {
                 "items-not-in-li": [{"instance": "f-01.html", "source": "f-01.html"}]}}}}}}},
-            TrialKey("m", "None", "HTML", "soft", "exp", "animals"))
+            TrialKey("m", "None", "HTML", "soft", "exp", "animals"), 20)
         self.assertIn("Items Not In &amp;lt;li&amp;gt; Tags", tooltip)   # escaped twice: text, then attribute
         self.assertNotIn("&lt;li&gt; Tags", tooltip.replace("&amp;lt;li&amp;gt; Tags", ""))
         self.assertEqual("Items Not In &lt;li&gt; Tags", set_report.markdown_label("items-not-in-li"))
+
+
+class CleanupDisplayTests(unittest.TestCase):
+    """The HTML report's cleanup tooltip: rules in words, tags named, and a rule applied to
+    only some of a set's trials shown as a quality problem."""
+
+    def test_rule_labels(self):
+        from cleanup_labels import cleanup_label
+        expected = {"Extract-From-P-Tags": "Extract from <p> tags", "Extract-From-Bold-Tags": "Extract from <b> tags",
+                    "Remove-BR-Tags": "Remove <br> tags", "Extract-From-Invalid-HTML-Tags": "Extract from invalid HTML tags",
+                    "Markdown-Strip-Bold-Tags": "Markdown strip bold tags", "MD-Header-Removal": "Markdown header removal",
+                    "Remove-Parenthetical": "Remove parenthetical"}
+        self.assertEqual(expected, {rule: cleanup_label(rule) for rule in expected})
+
+    def test_partial_rules_are_quality_problems(self):
+        partial, full = generate_report.cleanup_lines(
+            {"Extract-From-UL-Tags": 20, "Extract-From-P-Tags": 14, "Remove-BR-Tags": 20}, 20)
+        self.assertEqual(["Extract from <p> tags (14 of 20)"], partial)
+        self.assertEqual(["Extract from <ul> tags (20)", "Remove <br> tags (20)"], full)
+        self.assertEqual(([], ["Lowercase"]), generate_report.cleanup_lines({"Lowercase": None}, 20))
+
+    def test_indicator_red_for_a_partial_rule(self):
+        quality = {"m": {"None": {"HTML": {"soft": {"exp": {"animals": {"cleanupRules": {"Extract-From-P-Tags": 14}}}}}}}}
+        key = TrialKey("m", "None", "HTML", "soft", "exp", "animals")
+        self.assertIn("color: red", generate_report._build_cleanup_indicator(quality, key, 20))
+        self.assertIn("color: #555", generate_report._build_cleanup_indicator(quality, key, 14))
 
 
 class OldSummaryTests(unittest.TestCase):

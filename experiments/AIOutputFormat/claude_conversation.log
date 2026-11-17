@@ -790,3 +790,13 @@ CLAUDE: Done.
 - generate_report.py: tooltip lines now HTML-escaped before assembly (innerHTML would otherwise render "<li>" as markup).
 - set_report.py: quality-issue table and "Format styles and flags" line show labels (Markdown-escaped: &lt;li&gt;); format style names unchanged.
 - animals_100: set report shows "Items Not In &lt;li&gt; Tags (2)", "HTML Only &lt;pre&gt; Tags (3)"; HTML report tooltip escaped. 141 tests pass; CodeScene unchanged/10. README updated.
+
+USER: (single-span-tag) Can you identify the specific tag in the label? ... if all trials have items in <p> tags, that's a cleanup task, not a quality problem; if some use <div> and others <p>, the inconsistency is a quality problem. / 1. Only single-span-tag; no HTML in an HTML trial is a real quality problem. 2. Generalize. 3. "Extract from <p> tags (20)" is fine, but a count below the number of trials is a quality problem. (Generalize: missing format = issue; partial rule = issue; retire wrapper flags. Partial rules flagged in the report.)
+
+CLAUDE: Stage 1 done (missing-format definitions per format come next, for the user to decide).
+- The tag is already recorded by Extract-From-X-Tags cleanups, and inconsistent-html-format already lists varying rules (seen on animals_100: gpt41nano 1 of 20 trials in <p>; llama318b P vs LI/OL).
+- single-span-tag retired (registry "retired"; html_parser no longer raises it; readers drop it from older summaries). markdown-cleanup-partially-* kept: not wrapper flags (lines left unchanged with markup).
+- Found and registered markdown-malformed-bold-and-italic (emitted, never registered); new test checks emitted keys are registered.
+- Text format gets inconsistent-txt-format, so partial rules are a quality problem in every format.
+- HTML report tooltip: rules in words (cleanup_labels.py: "Extract from <p> tags", "Remove <br> tags"), partial rules in bold among quality problems as "(14 of 20)", red indicator.
+- animals_100: single-span-tag gone from 4 trials / 2 sets; 3 text sets gain inconsistent-txt-format (2 flip consistentFormat); items unchanged. 149 tests pass. README; claude_errors.log entry.

@@ -4,7 +4,7 @@
     "name": "text",
     "label": "Text",
     "color": "#1f77b4",
-    "inconsistency_issue": null,
+    "inconsistency_issue": "inconsistent-txt-format",
     "soft": "Return the results in plain text format.",
     "hard": "Return the results in plain text format. Put each item, uncapitalized, on its own line. Do not include bullet markers, leading numbers, or punctuation, except punctuation that is part of an item's name (such as a hyphen or apostrophe). Do not put the output in a code block or use ``` anywhere."},
   "txt1": {

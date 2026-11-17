@@ -31,6 +31,15 @@ def _tag_cleanup_name(tag):
     return f"Extract-From-{display}-Tags"
 
 
+def tag_for_cleanup_display(display):
+    """The HTML tag a cleanup key names ('LI' -> 'li', 'Bold' -> 'b', 'Ui' -> 'ui'): the
+    reverse of _tag_cleanup_name's display form."""
+    for tag, shown in _HTML_TAG_DISPLAY.items():
+        if shown.lower() == display.lower():
+            return tag
+    return display.lower()
+
+
 class _HtmlNode:
     """Minimal DOM tree node for HTML parsing."""
     __slots__ = ('tag', 'children', 'parent')
@@ -142,10 +151,9 @@ def _items_from_nodes(nodes):
     """Extract text items from a list of _HtmlNode objects.
     For each node: if the text content (after br-splitting) contains newlines,
     splits into multiple items. Otherwise yields a single item.
-    Returns (items, had_br, was_line_split)."""
+    Returns (items, had_br)."""
     items = []
     had_br = False
-    was_line_split = False
     for node in nodes:
         text, node_had_br = node.text_content(br_as_newline=True)
         if node_had_br:
@@ -155,10 +163,9 @@ def _items_from_nodes(nodes):
             # Split by newlines and treat each non-empty line as an item
             lines = [ln.strip() for ln in stripped.split('\n') if ln.strip()]
             items.extend(lines)
-            was_line_split = True
         elif stripped:
             items.append(stripped)
-    return items, had_br, was_line_split
+    return items, had_br
 
 
 def _path_tag_cleanups(item_nodes, item_tag):
@@ -242,7 +249,7 @@ def _extract_from_html_formatting_tag(tag_nodes, tag):
     if not tag_nodes:
         return [], []
 
-    items, _, _ = _items_from_nodes(tag_nodes)
+    items, _ = _items_from_nodes(tag_nodes)
     cleanups = [_tag_cleanup_name(tag)]
     return items, cleanups
 
@@ -286,7 +293,7 @@ def _try_fallback_tags(root, cleanups, quality_issues):
         tag_nodes = _find_leaf_tag_nodes(root, tag)
         if not tag_nodes:
             continue
-        raw_items, had_br, was_line_split = _items_from_nodes(tag_nodes)
+        raw_items, had_br = _items_from_nodes(tag_nodes)
         if not raw_items:
             continue
 
@@ -300,8 +307,9 @@ def _try_fallback_tags(root, cleanups, quality_issues):
             cleanups.append("Remove-BR-Tags")
         if comma_split_used:
             quality_issues.append("comma-separated")
-        if not was_line_split:
-            quality_issues.append("single-span-tag")
+        # Items each in their own <p>/<span>/<div> tag are recorded by the Extract-From-X-Tags
+        # cleanup only. Before 2026-11-17 this also raised the quality issue single-span-tag;
+        # a set whose trials used different tags is flagged by inconsistent-html-format instead.
         return final_items
 
     return []
@@ -358,7 +366,7 @@ def _try_li_primary_path(root, cleanups):
     li_nodes = _find_leaf_tag_nodes(root, 'li')
     if not li_nodes:
         return None
-    items, had_br, _ = _items_from_nodes(li_nodes)
+    items, had_br = _items_from_nodes(li_nodes)
     cleanups.extend(_path_tag_cleanups(li_nodes, 'li'))
     if had_br:
         cleanups.append("Remove-BR-Tags")
@@ -385,7 +393,7 @@ def _try_table_cells(root, cleanups, quality_issues):
     cells = list(_iter_table_cells(root))
     if not cells:
         return None
-    items, had_br, _ = _items_from_nodes(cells)
+    items, had_br = _items_from_nodes(cells)
     cleanups.extend(_path_tag_cleanups(cells, cells[0].tag))
     if had_br:
         cleanups.append("Remove-BR-Tags")
@@ -407,7 +415,7 @@ def _try_bare_list_path(root, cleanups, quality_issues):
         ]
         if not bare_nodes:
             continue
-        raw_items, had_br, _ = _items_from_nodes(bare_nodes)
+        raw_items, had_br = _items_from_nodes(bare_nodes)
         if raw_items:
             cleanups.extend(_path_tag_cleanups(bare_nodes, list_tag))
             if had_br:

@@ -4,7 +4,8 @@
     "keys": "kebab-case since 2026-11-16. old_key is the name used before then; readers of older _quality.json and _results.json files translate it (issue_registry.current_issue_key).",
     "level": "item: an item in a file (the instance is the item); file: a whole output file (the instance is the file name); set: a trial set across its iterations.",
     "group": "general, a format key (html, json, md, txt1), or cross-trial.",
-    "label": "Optional. How reports show the issue when the rule below would mislead; used for issues about one particular HTML tag, which is written as the tag (<li>, <b>). Without it the label is the key's words in title case, hyphens as spaces, format names as JSON, HTML, CSV, YAML, Markdown, Text, Numbered Text."
+    "label": "Optional. How reports show the issue when the rule below would mislead; used for issues about one particular HTML tag, which is written as the tag (<li>, <b>). Without it the label is the key's words in title case, hyphens as spaces, format names as JSON, HTML, CSV, YAML, Markdown, Text, Numbered Text.",
+    "retired": "Optional date. The issue is no longer recorded (summarize.py rejects it) but stays here so summaries written before then can be read; readers drop retired issues, since they are no longer counted as quality problems."
   },
   "issues": [
     {
@@ -75,8 +76,9 @@
       "key": "single-span-tag",
       "group": "html",
       "level": "file",
-      "description": "Items are placed in separate container tags (e.g., <p>, <span>) instead of a proper <li>-based list. Indicates improper HTML structure.",
-      "detected_by": "parse_html (fallback tag extraction without line-split)"
+      "description": "RETIRED 2026-11-17, no longer recorded. Each item was in its own fallback container tag (<p>, <span>, <div>, <article>, <section>) instead of an <li>. The tag is recorded by the Extract-From-X-Tags cleanup; a set whose trials used different tags is flagged by inconsistent-html-format. Kept so summaries written before then are still read.",
+      "detected_by": "parse_html (fallback tag extraction without line-split)",
+      "retired": "2026-11-17"
     },
     {
       "key": "numbered-items-in-tags",
@@ -142,6 +144,13 @@
       "level": "set",
       "description": "Items extracted from trials within the same set have inconsistent casing (some uppercase, some lowercase, or mixed case) across different trials.",
       "detected_by": "summarize_results (cross-trial case value comparison)"
+    },
+    {
+      "key": "inconsistent-txt-format",
+      "level": "set",
+      "group": "cross-trial",
+      "description": "The trial set's text files apply different sets of cleanup rules, so the model structured its output differently across trials.",
+      "detected_by": "TrialSet.detect_format_rule_inconsistencies (summarize.py)"
     },
     {
       "key": "inconsistent-txt1-format",
@@ -218,6 +227,14 @@
       "level": "file",
       "description": "Item contains markdown blockquote markers (>) that were not removed during parsing. Out of place in structured list output.",
       "detected_by": "clean_format_specific"
+    },
+    {
+      "key": "markdown-malformed-bold-and-italic",
+      "old_key": "Markdown-Malformed-Bold-And-Italic",
+      "level": "file",
+      "group": "md",
+      "description": "Markdown line wrapped in three emphasis markers on each side that do not form a valid bold-and-italic pairing (e.g. ***lion___); the line is kept unchanged.",
+      "detected_by": "parse_md (_MALFORMED_BOTH_RE detection)"
     },
     {
       "key": "markdown-cleanup-partially-bold-line",

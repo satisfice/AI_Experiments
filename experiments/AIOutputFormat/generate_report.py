@@ -17,7 +17,8 @@ from file_io import RESULTS_FILENAME, QUALITY_FILENAME, companion_path, find_res
 from utils import format_error, print_error, detect_preamble_leak
 # Format colours, extensions and display labels come from formats.json (format_registry).
 from format_registry import format_color, format_named
-from issue_registry import current_issue_key, issue_label, issue_level
+from issue_registry import current_issue_key, issue_label, issue_level, normalize_issue_keys
+from cleanup_labels import cleanup_label
 
 
 _REPORT_HEAD_AND_CSS = """<!DOCTYPE html>
@@ -1214,16 +1215,18 @@ def _model_quality(quality_data, model):
 def get_cleanup_data_for_trial_key(quality_data, trial_key):
     """
     Return (quality_issues, cleanup_rules) for a specific TrialKey.
-    quality_issues: list of human-readable issue strings (empty list if none).
-    cleanup_rules: list of "rule (N)" strings showing trial counts (empty list if none).
+    quality_issues: list of human-readable issue strings (empty list if none). Old issue keys
+    are translated and retired issues (single-span-tag) skipped (issue_registry).
+    cleanup_rules: {rule: number of trials it was applied to} ({} if none; None as the count
+    for summaries that list rules without counts).
     quality_data is keyed by abbreviated model name.
     """
     if not quality_data:
-        return [], []
+        return [], {}
 
     prompt_data = _model_quality(quality_data, trial_key.model).get(str(trial_key.temperature), {}).get(trial_key.format, {}).get(trial_key.format_hardness, {}).get(trial_key.experiment, {}).get(trial_key.prompt, {})
     if not prompt_data:
-        return [], []
+        return [], {}
 
     issues = []
 
@@ -1233,18 +1236,32 @@ def get_cleanup_data_for_trial_key(quality_data, trial_key):
 
     # Non-empty issue lists (skip metadata keys)
     NON_ISSUE_KEYS = {"consistentFormat", "formatIssues", "cleanupRules"}
-    for key, value in prompt_data.items():
+    for key, value in normalize_issue_keys(prompt_data).items():
         if key in NON_ISSUE_KEYS or not value:
             continue
         issues.extend(_labels_for_issue_key(key, value))
 
     # cleanupRules is a dict {rule: trial_count} in the current format, or a list in the old format.
     raw = prompt_data.get("cleanupRules", {})
-    if isinstance(raw, dict):
-        cleanup_rules = [f"{rule} ({count})" for rule, count in sorted(raw.items())]
-    else:
-        cleanup_rules = list(raw)
+    cleanup_rules = dict(raw) if isinstance(raw, dict) else {rule: None for rule in raw}
     return issues, cleanup_rules
+
+
+def cleanup_lines(cleanup_rules, trial_count):
+    """(partial, full) tooltip lines for a set's cleanup rules, in label order. A rule applied
+    to fewer than all of the set's trial_count trials is a quality problem: shown as
+    'Extract from <p> tags (14 of 20)' among the quality issues. A rule applied to every trial
+    is cleanup only: 'Extract from <p> tags (20)'. A rule without a count shows its label."""
+    partial, full = [], []
+    for rule, count in sorted(cleanup_rules.items(), key=lambda kv: cleanup_label(kv[0]).lower()):
+        label = cleanup_label(rule)
+        if count is None:
+            full.append(label)
+        elif trial_count and count < trial_count:
+            partial.append(f"{label} ({count} of {trial_count})")
+        else:
+            full.append(f"{label} ({count})")
+    return partial, full
 
 
 def get_unique_items_sorted(data):
@@ -1476,31 +1493,29 @@ def _build_filter_checkboxes_html(filter_values: FilterValues, format_hardness_v
     return html_content
 
 
-def _build_cleanup_indicator(quality_data, trial_key):
-    """Build the cleanup indicator span with a rich tooltip (quality issues in
-    bold + cleanup rules). Always returned: red if quality problems, #555 if
-    cleanup only, #aaa if nothing to clean."""
+def _build_cleanup_indicator(quality_data, trial_key, trial_count):
+    """Build the cleanup indicator span with a rich tooltip: quality problems in bold (quality
+    issues, then cleanup rules applied to only some of the set's trial_count trials), then
+    the cleanup rules applied to every trial. Always returned: red if quality problems, #555
+    if cleanup only, #aaa if nothing to clean."""
     quality_issues, cleanup_rules = get_cleanup_data_for_trial_key(quality_data, trial_key)
-    if not (quality_issues or cleanup_rules):
+    partial_rules, full_rules = cleanup_lines(cleanup_rules, trial_count)
+    problems = quality_issues + partial_rules
+    if not (problems or full_rules):
         # No cleanup or quality issues: show grayed-out indicator with no tooltip.
         return ' | <span style="color: #aaa; cursor: default;">Cleanup</span>'
 
-    # Build HTML tooltip content: quality issues in bold first, then cleanup rules.
-    # Each line's text is escaped as it is added; html_mod.escape() is applied again to the
-    # assembled HTML for safe embedding in the attribute value.
-    # JavaScript's getAttribute() decodes the entities, then innerHTML renders the HTML.
-    # Labels and rules are escaped first: they can contain '<' (issue labels name HTML tags,
-    # 'Items Not In <li> Tags'), which innerHTML would otherwise render as markup.
-    tooltip_lines = []
-    for issue in quality_issues:
-        tooltip_lines.append(f'<b>{html_mod.escape(issue)}</b>')
-    if cleanup_rules:
-        if quality_issues:
+    # Each line's text is escaped as it is added: labels can contain '<' ('Items Not In <li>
+    # Tags', 'Extract from <p> tags'), which innerHTML would otherwise render as markup.
+    # html_mod.escape() is applied again to the assembled HTML for safe embedding in the
+    # attribute value; JavaScript's getAttribute() decodes it and innerHTML renders it.
+    tooltip_lines = [f'<b>{html_mod.escape(line)}</b>' for line in problems]
+    if full_rules:
+        if problems:
             tooltip_lines.append('<span style="display:block;margin-top:4px"></span>')
-        for rule in cleanup_rules:
-            tooltip_lines.append(html_mod.escape(rule))
+        tooltip_lines.extend(html_mod.escape(line) for line in full_rules)
     tooltip_html = html_mod.escape('<br>'.join(tooltip_lines))
-    color = "red" if quality_issues else "#555"
+    color = "red" if problems else "#555"
     return (
         f' | <span class="cleanup-indicator" data-tooltip-html="{tooltip_html}"'
         f' style="color: {color}; cursor: default;">Cleanup</span>'
@@ -1644,7 +1659,7 @@ def _build_plot_section_html(trial_key, trial_key_info, figures_html, quality_da
     avg_per_trial = total_items / trial_count if trial_count > 0 else 0
     stdev_text = _format_stdev(info.get("stdev_items"))
 
-    quality_indicator = _build_cleanup_indicator(quality_data, trial_key)
+    quality_indicator = _build_cleanup_indicator(quality_data, trial_key, trial_count)
     load_set_button = _build_load_set_button(info, trial_key)
     item_counts_button = _build_item_counts_button(info, trial_key, fmt_color, model_base_color)
     _prompt_tooltip_attr = _build_prompt_tooltip_attr(trial_key, prompt_texts, format_prompts)

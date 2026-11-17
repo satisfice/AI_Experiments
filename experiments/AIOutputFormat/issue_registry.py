@@ -8,7 +8,8 @@ _quality.json); reports show issue_label(key).
 
 Older _quality.json and _results.json files use the old keys. current_issue_key and the
 normalize_* functions translate them, so set_report.py and generate_report.py read summaries
-written before and after the change alike.
+written before and after the change alike. A retired issue (no longer recorded, e.g.
+single-span-tag since 2026-11-17) stays in the registry; the normalize_* functions drop it.
 """
 
 import json
@@ -32,6 +33,7 @@ class IssueType:
     detected_by: str
     old_key: Optional[str] = None
     label: Optional[str] = None     # set where the generated label would mislead (tag names)
+    retired: Optional[str] = None   # date from which the issue is no longer recorded
 
 
 REQUIRED_FIELDS = ("key", "level", "group", "description", "detected_by")
@@ -60,7 +62,7 @@ def _issue_type(entry: dict) -> IssueType:
     if problem:
         raise ValueError(f"quality_issues.json: issue '{entry.get('key', '?')}' {problem}")
     return IssueType(entry["key"], entry["level"], entry["group"], entry["description"], entry["detected_by"],
-                     entry.get("old_key"), entry.get("label"))
+                     entry.get("old_key"), entry.get("label"), entry.get("retired"))
 
 
 def load_issue_types(registry: Optional[dict] = None) -> List[IssueType]:
@@ -78,7 +80,9 @@ def load_issue_types(registry: Optional[dict] = None) -> List[IssueType]:
 
 
 ISSUES: List[IssueType] = load_issue_types()
-ISSUE_TYPES: List[str] = [issue.key for issue in ISSUES]
+# The issue types summarize.py records (retired ones excluded), in _quality.json order.
+ISSUE_TYPES: List[str] = [issue.key for issue in ISSUES if not issue.retired]
+RETIRED: frozenset = frozenset(issue.key for issue in ISSUES if issue.retired)
 _BY_OLD_KEY: Dict[str, str] = {issue.old_key: issue.key for issue in ISSUES if issue.old_key}
 
 
@@ -96,13 +100,17 @@ def issue_level(key: str) -> Optional[str]:
 
 def normalize_issue_keys(mapping: dict) -> dict:
     """A copy of a dict keyed by issue keys (a _quality.json set entry, a formatIssues count)
-    with old keys replaced by current ones. Other keys are kept."""
-    return {current_issue_key(key): value for key, value in mapping.items()}
+    with old keys replaced by current ones and retired issues dropped (they are no longer
+    quality problems). Other keys are kept."""
+    current = ((current_issue_key(key), value) for key, value in mapping.items())
+    return {key: value for key, value in current if key not in RETIRED}
 
 
 def normalize_issue_list(keys: Iterable[str]) -> List[str]:
-    """A list of issue keys (a trial's formatIssues) with old keys replaced by current ones."""
-    return [current_issue_key(key) for key in keys]
+    """A list of issue keys (a trial's formatIssues) with old keys replaced by current ones and
+    retired issues dropped."""
+    current = (current_issue_key(key) for key in keys)
+    return [key for key in current if key not in RETIRED]
 
 
 def _label_word(word: str) -> str:
