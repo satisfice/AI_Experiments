@@ -821,3 +821,10 @@ CLAUDE: Done.
 USER: Do option 2 (allow rules), and remove git reset and git push. Then I will run /fewer-permission-prompts.
 
 CLAUDE: .claude/settings.local.json: added Bash rules for ../../.venv/Scripts/python, .venv/Scripts/python, cd, mkdir, cp, cmp, diff, sort, uniq, cut, git grep; removed git reset *, git push * and 8 one-off exact entries now covered or stale. JSON validated (39 rules). The file is tracked in git and was not committed.
+
+USER: What if I wanted to assess these changes over time? / 1. Use a project scratch folder. 2. Write the script. Put a description of this problem ("The main culprit is my own practice.") into claude_errors.log.
+
+CLAUDE: Transcripts record a permissionDecision for every tool call (source config = automatic; user_temporary = prompted; reasonCode = why). Measured: 529 of 2,286 tool calls (23%) prompted over four sessions, all flagged outside-working-directories (scratchpad and /tmp paths named in commands); 43% on 2026-11-17.
+- AI_Experiments/.scratch/ created, excluded in .git/info/exclude; used instead of the system scratchpad from now on (memory note).
+- ~/.claude/scripts/permission_report.py (stdlib only; -p, --since, --by session|day, --top, --csv): calls, prompts, share, rejections per session or day; prompts by cause and tool; most-prompted commands; AskUserQuestion answers counted separately. CodeScene cannot review it (not in a git repository).
+- claude_errors.log entry.
