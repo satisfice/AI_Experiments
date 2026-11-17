@@ -828,3 +828,7 @@ CLAUDE: Transcripts record a permissionDecision for every tool call (source conf
 - AI_Experiments/.scratch/ created, excluded in .git/info/exclude; used instead of the system scratchpad from now on (memory note).
 - ~/.claude/scripts/permission_report.py (stdlib only; -p, --since, --by session|day, --top, --csv): calls, prompts, share, rejections per session or day; prompts by cause and tool; most-prompted commands; AskUserQuestion answers counted separately. CodeScene cannot review it (not in a git repository).
 - claude_errors.log entry.
+
+USER: git init ~/.claude/scripts so CodeScene can check it
+
+CLAUDE: ~/.claude/scripts is now a git repository (.gitignore for bytecode caches); permission_report.py committed (ddbd8b6). CodeScene 9.24 (nested conditionals, mean complexity): one helper for message blocks, now 10; safeguard passed; committed (refactor). Report output unchanged apart from new calls in this session.
