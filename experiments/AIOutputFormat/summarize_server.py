@@ -10,21 +10,13 @@ from flask import Flask, jsonify, request, send_file
 # Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent))
 
-from cli_helpers import collect_available_values
+from cli_helpers import collect_available_values, resolve_target
 from data_models import DEFAULT_TARGET_DIR
 
 app = Flask(__name__, static_folder=None)
 PROJECT_DIR = Path(__file__).parent
 # The front-end's saved settings (including its target folder) always live in results/.
 CONFIG_FILE = PROJECT_DIR / DEFAULT_TARGET_DIR / "summarize_config.json"
-
-
-def resolve_target(value) -> Path:
-    """The target folder named by the front-end (summarize.py -t), relative to the project folder.
-
-    Empty or missing means results/."""
-    target = Path(value) if value else DEFAULT_TARGET_DIR
-    return target if target.is_absolute() else PROJECT_DIR / target
 
 
 def load_config():

@@ -319,8 +319,9 @@ Then open http://127.0.0.1:5001 in a browser.
 
 - Models are grouped by provider, with their report colors; models that ignore temperature are marked
 - Hovering a prompt shows its text; hovering a format shows the soft/hard instruction that will be appended
-- The form opens filled with the most recently **started** run's settings (`.experiment_last_run.json`); **Load previous run settings** restores them after editing
-- If that run is unfinished (it did not end normally, or outputs from its manifest are missing in `results/`), a notice says so, e.g. "223 of 240 outputs are present; 17 missing", names its manifest and progress log, and expands to list every output by series (green = present). Running the same settings without **Restart** generates only the missing outputs. The notice is hidden while this server is running an experiment and refreshed when the run ends.
+- **Target folder** (since 2026-11-17): where output files and run logs go and where resume looks, passed as `experiment.py --target` (relative to the project folder; default `results`, which adds no option to the command). The existing-experiment suggestions and the note under the field (how many experiments are there, or that the folder will be created) follow the folder; a file of that name is refused. Use a scratch folder (e.g. `../../.scratch/checks`) for trial runs. Both servers resolve the folder with `cli_helpers.resolve_target`.
+- The form opens filled with the most recently **started** run's settings (`.experiment_last_run.json`, including its target folder if it used one); **Load previous run settings** restores them after editing
+- If that run is unfinished (it did not end normally, or outputs from its manifest are missing in its target folder), a notice says so, e.g. "223 of 240 outputs are present; 17 missing", names its manifest and progress log, and expands to list every output by series (green = present). Running the same settings without **Restart** generates only the missing outputs. The notice is hidden while this server is running an experiment and refreshed when the run ends.
 - The exact `experiment.py` command is shown live (with **Copy command**) so any run can be reproduced in a terminal
 - An estimate of the number of model calls / output files is shown before running
 - **Stop** terminates the run; files already written are kept, and re-running without **Restart** resumes
@@ -825,6 +826,8 @@ UPDATE_SNAPSHOTS=1 python -m unittest discover -s tests
 `tests/test_item_cleanup.py` checks the Strip-Invisible-Characters rule, on its own and within `process_and_track`.
 
 `tests/test_format_registry.py` checks `formats.json` and `format_registry.py`: every format has a parser and a style detector and every parser a format, the `.yaml` alias, every format name used by code tables (style detectors, codefenced formats, set_report exceptions) exists, a missing field or shared extension is reported, lookups ignore case with one fallback (`unknown`), the `--format` filter accepts a key, name, label or extension, generate_report's extensions, labels and colours, and that a format-rule inconsistency makes a trial set inconsistent for every checked format (CSV and numberedText included).
+
+`tests/test_server_target.py` checks the target folder in the web front-ends: `resolve_target` (relative, absolute, default) is shared by both servers; the experiment server passes `--target` only for a non-default folder, refuses a file, and lists existing experiments from the chosen folder.
 
 `tests/test_hard_spec.py` checks that every format has a hard spec that a correct response meets, that a breach of each requirement is caught (capitals, fences present or missing, layout, trailing comma, markers, HTML structure, JSON shape), that a missing format is judged only on capitals and fences, that only hard trials are checked, and that YAML with no list is `yaml-no-markup`.
 

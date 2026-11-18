@@ -15,6 +15,14 @@ from file_io import find_results_file, is_summary_file
 
 # Default results directory; can be overridden for testing or alternate paths
 DEFAULT_RESULTS_DIR = Path("results")
+PROJECT_DIR = Path(__file__).resolve().parent
+
+
+def resolve_target(value, project_dir: Path = PROJECT_DIR) -> Path:
+    """A target folder typed into a web front-end (summarize.py -t, experiment.py --target),
+    relative to the project folder unless absolute. Empty or missing means results/."""
+    target = Path(str(value).strip()) if value and str(value).strip() else DEFAULT_RESULTS_DIR
+    return target if target.is_absolute() else project_dir / target
 
 # Skip patterns when scanning for metadata (summary files are skipped via file_io.is_summary_file)
 SKIP_PATTERNS = {"spreadsheet.csv"}

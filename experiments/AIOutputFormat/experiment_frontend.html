@@ -60,13 +60,26 @@
         .series .count { color: #8a6d00; text-align: right; }
         .mark { display: inline-block; width: 10px; height: 10px; margin-right: 2px; border-radius: 2px; background: #e0e0e0; border: 1px solid #bdbdbd; }
         .mark.done { background: #43a047; border-color: #2e7d32; }
+        /* Target folder row (experiment.py --target), as in summarize_frontend.html */
+        .target-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 30px; }
+        .target-row label { font-size: 16px; font-weight: 600; color: #333; }
+        .target-row input { flex: 1 1 240px; }
+        .target-note { width: 100%; font-size: 13px; color: #666; }
+        .target-note.new { color: #8a6d00; }
     </style>
 </head>
 <body>
 <div class="container">
     <h1>Experiment Runner</h1>
-    <p class="subtitle">Builds and runs an <code>experiment.py</code> command. Output files go to <code>results/</code>.</p>
+    <p class="subtitle">Builds and runs an <code>experiment.py</code> command. Output files and run logs go to the target folder.</p>
     <div class="notice" id="run-notice"></div>
+
+    <div class="target-row">
+        <label for="target">Target folder</label>
+        <input type="text" id="target" value="results" placeholder="results"
+               title="Folder experiment.py writes output files and run logs to, and resumes from (--target); relative to the project folder">
+        <div class="target-note" id="target-note"></div>
+    </div>
 
     <div class="row">
         <div>
@@ -214,7 +227,28 @@ function showFormat(f) {
 }
 
 function renderExperimentList() {
-    options.existing_experiments.forEach(e => $('experiment-list').append(new Option(e, e)));
+    $('experiment-list').replaceChildren(...options.existing_experiments.map(e => new Option(e, e)));
+}
+
+const targetValue = () => $('target').value.trim() || 'results';
+
+function renderTargetNote() {
+    const note = $('target-note');
+    note.textContent = options.target_exists
+        ? `${options.target} (${options.existing_experiments.length} experiment(s) there)`
+        : `${options.target} does not exist yet; experiment.py will create it.`;
+    note.className = options.target_exists ? 'target-note' : 'target-note new';
+}
+
+/** Re-read the existing experiments (and the note) for the folder now in the Target field. */
+async function refreshTarget() {
+    try {
+        const fresh = await (await fetch('/api/options?target=' + encodeURIComponent(targetValue()))).json();
+        Object.assign(options, {existing_experiments: fresh.existing_experiments, target: fresh.target,
+                                target_exists: fresh.target_exists});
+        renderExperimentList();
+        renderTargetNote();
+    } catch (e) { /* server unreachable; status poll will report it */ }
 }
 
 // ---------- reading the form ----------
@@ -234,6 +268,7 @@ function formParams() {
         hardness: hardness(),
         restart: $('restart').checked,
         debug: $('debug').checked,
+        target: targetValue(),
     };
 }
 
@@ -256,6 +291,8 @@ function applyLastRun() {
     const levels = [].concat(last.format_hardness || 'soft');
     document.querySelectorAll('input[name=hardness]').forEach(b => b.checked = levels.includes(b.value));
     $('debug').checked = !!last.debug;
+    $('target').value = last.target || 'results';   // saved only when a run used --target
+    refreshTarget();
     updatePreview();
 }
 
@@ -354,7 +391,8 @@ function wireEvents() {
         updatePreview();
     }));
     document.querySelectorAll('input').forEach(el => el.addEventListener('change', updatePreview));
-    ['experiments', 'temperatures', 'iterations'].forEach(id => $(id).addEventListener('input', updatePreview));
+    ['experiments', 'temperatures', 'iterations', 'target'].forEach(id => $(id).addEventListener('input', updatePreview));
+    $('target').addEventListener('change', refreshTarget);
     $('load-last').addEventListener('click', applyLastRun);
     $('run').addEventListener('click', runExperiment);
     $('stop').addEventListener('click', stopExperiment);
@@ -442,6 +480,7 @@ async function init() {
     renderFormats();
     renderPrompts();
     renderExperimentList();
+    renderTargetNote();
     describeLastRun();
     wireEvents();
     applyLastRun();  // default the form to the most recently started run (no-op if none)

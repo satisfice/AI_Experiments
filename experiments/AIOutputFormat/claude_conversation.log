@@ -864,3 +864,7 @@ CLAUDE: experiment.py --target DIRECTORY (default results; created if missing; n
 USER: Does experiment_server.py also need a --target option? Does the front end need one too? Did you forget this?
 
 CLAUDE: Yes, forgotten. The server needs no CLI option (the folder comes from the form per request, as in summarize_server.py), but it never passes --target, lists experiments from results/ only, and drops a saved target when restoring the last run. The front end needs a Target folder field like summarize_frontend.html. Proposed the change; awaiting go-ahead. claude_errors.log entry.
+
+USER: Go ahead (Target folder in the experiment front end)
+
+CLAUDE: cli_helpers.resolve_target shared by both servers (moved from summarize_server.py). experiment_server.py: normalize_params/build_command pass --target (only when not results), _validate_target refuses a file, /api/options?target= lists experiments from that folder (target, target_exists). experiment_frontend.html: Target folder field and note, existing-experiment list follows it, restored from the last run, sent with every preview/run. tests/test_server_target.py (5 tests); 168 tests pass; live server checked (field present; default lists the four real experiments, the claude-checks folder the four check experiments; preview ends in --target). Browser JS not exercised in a browser. CodeScene 10. README.

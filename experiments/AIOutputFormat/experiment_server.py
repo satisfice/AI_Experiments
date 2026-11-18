@@ -66,13 +66,12 @@ except ImportError:
 
 sys.path.insert(0, str(PROJECT_DIR))
 
-from cli_helpers import collect_available_values  # noqa: E402
+from cli_helpers import DEFAULT_RESULTS_DIR, collect_available_values, resolve_target  # noqa: E402
 from config import VALID_FORMATS, get_available_models, get_format_instruction, load_models_config  # noqa: E402
 from run_manifest import manifest_status  # noqa: E402
 
 FRONTEND_FILE = PROJECT_DIR / "experiment_frontend.html"
 LAST_RUN_FILE = PROJECT_DIR / ".experiment_last_run.json"  # written by experiment.py
-RESULTS_DIR = PROJECT_DIR / "results"
 
 # Experiment names become a '-'-delimited filename segment, so hyphens are not allowed.
 EXPERIMENT_NAME_RE = re.compile(r"^[A-Za-z0-9_]+$")
@@ -201,8 +200,15 @@ def validate_params(params: dict) -> Optional[str]:
         _validate_experiments(params["experiments"]),
         _validate_numbers(params["iterations"], params["temperatures"]),
         _require_subset("format hardness", params["hardness"], ["soft", "hard"]),
+        _validate_target(params["target"]),
     ]
     return next((c for c in checks if c), None)
+
+
+def _validate_target(target: str) -> Optional[str]:
+    """The target folder may not exist yet (experiment.py creates it), but must not be a file."""
+    path = resolve_target(target, PROJECT_DIR)
+    return f"Target folder {target!r} is a file, not a folder" if path.is_file() else None
 
 
 def _as_list(value) -> List[str]:
@@ -226,6 +232,7 @@ def normalize_params(raw: dict) -> dict:
         "hardness": _as_list(raw.get("hardness", ["soft"])),
         "restart": bool(raw.get("restart")),
         "debug": bool(raw.get("debug")),
+        "target": str(raw.get("target") or "").strip(),   # experiment.py --target; empty = results/
     }
 
 
@@ -244,6 +251,8 @@ def build_command(params: dict) -> List[str]:
         args.append("--restart")
     if params["debug"]:
         args.append("--debug")
+    if params["target"] and Path(params["target"]) != DEFAULT_RESULTS_DIR:
+        args += ["--target", params["target"]]   # as typed: experiment.py runs in the project folder
     return args
 
 
@@ -337,14 +346,18 @@ def index():
 
 @app.route("/api/options")
 def options():
-    """Everything the form needs to populate itself."""
-    experiments, _models, _temps = collect_available_values(RESULTS_DIR)
+    """Everything the form needs to populate itself. Existing experiments are listed from the
+    target folder (?target=FOLDER, default results)."""
+    target_dir = resolve_target(request.args.get("target"), PROJECT_DIR)
+    experiments, _models, _temps = collect_available_values(target_dir)
     last_run = load_last_run()
     return jsonify({
         "models": list_models(),
         "formats": list_formats(),
         "prompts": list_prompt_files(),
         "existing_experiments": experiments,
+        "target": str(target_dir),
+        "target_exists": target_dir.is_dir(),
         "last_run": last_run,
         "last_run_status": last_run_status(last_run),
     })
