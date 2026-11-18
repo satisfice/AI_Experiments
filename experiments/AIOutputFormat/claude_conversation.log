@@ -868,3 +868,7 @@ CLAUDE: Yes, forgotten. The server needs no CLI option (the folder comes from th
 USER: Go ahead (Target folder in the experiment front end)
 
 CLAUDE: cli_helpers.resolve_target shared by both servers (moved from summarize_server.py). experiment_server.py: normalize_params/build_command pass --target (only when not results), _validate_target refuses a file, /api/options?target= lists experiments from that folder (target, target_exists). experiment_frontend.html: Target folder field and note, existing-experiment list follows it, restored from the last run, sent with every preview/run. tests/test_server_target.py (5 tests); 168 tests pass; live server checked (field present; default lists the four real experiments, the claude-checks folder the four check experiments; preview ends in --target). Browser JS not exercised in a browser. CodeScene 10. README.
+
+USER: Is this misleading? (summarize.py interactive menu: Available Temperatures 1. 0.1 2. 0.8 0. (none/skip))
+
+CLAUDE: Yes, and the choice is ignored: _run_interactive_mode never applies the selected temperatures. txx (model-default) trials are not listed but are included; "0. (none/skip)" reads like "temperature none"; 0.1/0.8 include pre-2026-11-05 files that ran at default; multiple experiments silently become all. Proposed fixes; awaiting decision. claude_errors.log entry.
