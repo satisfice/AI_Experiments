@@ -1,22 +1,14 @@
 #!/usr/bin/env python3
 
 import json
-import sys
 import click
 from dataclasses import dataclass
 from pathlib import Path
-from collections import defaultdict, Counter
 
 from call_log import CallLogUnavailable
-from utils import format_error, calculate_statistics
-from process_single_file import (
-    trim_items, is_alphabetical_order, process_and_track,
-    extract_code_block, parse_filename_metadata, parse_cleanup_keys,
-    detect_format_style, detect_intended_format, reorder_metadata, PARSERS,
-    extract_first_alpha_string
-)
+from utils import format_error
 from format_registry import format_name, inconsistency_issue_formats
-from issue_registry import ISSUE_TYPES as REGISTERED_ISSUE_TYPES
+from issue_registry import ISSUE_TYPES
 from cli_helpers import (
     parse_selection_input, validate_selection_indices,
     extract_selection_from_indices, collect_available_values,
@@ -30,11 +22,9 @@ from file_io import (
     write_unique_items_file, write_unique_source_items_file,
     experiments_in, summary_prefix, summary_path, UNIQUE_ITEMS_FILENAME, UNIQUE_SOURCE_ITEMS_FILENAME
 )
-from trial_loading import (
-    create_trial_from_file, collect_trials, process_trial_set
-)
+from trial_loading import collect_trials, process_trial_set
 from data_models import (
-    TrialKey, QualityContext, Trial, TrialSet, AggregationState,
+    TrialKey, QualityContext, TrialSet, AggregationState,
     QualityAnalysisResults, ReportOptions, ReportContext, SummarizeFilters, DEFAULT_TARGET_DIR
 )
 
@@ -107,6 +97,11 @@ def _compute_format_consistency(consolidated_dict, treatment_fields):
     return format_consistency
 
 
+# Per-trial fields that describe how output was structured or cleaned up; a trial set whose
+# trials differ in any of them is inconsistent (consistentFormat false).
+TREATMENT_FIELDS = ["formatStyle", "codeblock"]
+
+
 @dataclass
 class _QualityDataContext:
     """Context for building prompt data sections (tables keyed by TrialKey)."""
@@ -176,16 +171,16 @@ def _build_prompt_data_section(trial_key, ctx):
     return prompt_data
 
 
-def _build_quality_issues_dict(trial_sets, format_consistency, format_style_counts, quality,
-                                cleanup_rules_agg, issue_types, treatment_fields):
-    """Build quality_issues_dict from trial sets."""
+def _build_quality_issues_dict(trial_sets, format_consistency, state):
+    """Build quality_issues_dict from trial sets and the aggregated state. Issue types are
+    listed in quality_issues.json order (issue_registry)."""
     ctx = _QualityDataContext(
-        quality=quality,
+        quality=state.quality,
         format_consistency=format_consistency,
-        format_style_counts=format_style_counts,
-        cleanup_rules_agg=cleanup_rules_agg,
-        issue_types=issue_types,
-        treatment_fields=treatment_fields
+        format_style_counts=state.format_style_counts,
+        cleanup_rules_agg=state.cleanup_rules_agg,
+        issue_types=ISSUE_TYPES,
+        treatment_fields=TREATMENT_FIELDS
     )
 
     quality_issues_dict = {}
@@ -219,41 +214,6 @@ def _group_trials_into_sets(trials):
     return sets_dict
 
 
-def _initialize_issue_types_and_aggregations():
-    """Initialize issue types and aggregation structures. The issue types and their order in
-    _quality.json come from quality_issues.json (issue_registry)."""
-    ISSUE_TYPES = list(REGISTERED_ISSUE_TYPES)
-    # Flat tables keyed by TrialKey (item counts by ItemCountKey); see data_models.AggregationState.
-    quality = QualityContext(issue_types=frozenset(ISSUE_TYPES))
-    format_style_counts = defaultdict(Counter)
-    item_count_stats = defaultdict(list)
-    cleanup_rules_agg = defaultdict(Counter)
-    return ISSUE_TYPES, quality, format_style_counts, item_count_stats, cleanup_rules_agg
-
-
-def _build_format_aggregations():
-    """Build the format-to-(label, issue_key) mapping used to drive
-    format-rule-inconsistency detection over TrialSets, one format at a time (from
-    formats.json; 'label' is the format name trial sets carry)."""
-    return {name: {'label': name, 'issue_key': issue_key}
-            for name, issue_key in inconsistency_issue_formats().items()}
-
-
-def _create_aggregation_state(consolidated, quality, format_style_counts, item_count_stats, cleanup_rules_agg, format_aggs):
-    """Create aggregation state object."""
-    return AggregationState(
-        consolidated=consolidated,
-        quality=quality,
-        format_style_counts=format_style_counts,
-        item_count_stats=item_count_stats,
-        cleanup_rules_agg=cleanup_rules_agg,
-        format_aggs=format_aggs,
-        skipped_trials=[],
-        zero_item_files=[],
-        source_items=set()
-    )
-
-
 def summarize_results(options):
     """
     Read all result files in options.target_dir by type, parse items, and summarize into a
@@ -270,11 +230,7 @@ def summarize_results(options):
         return False
     click.echo(f"Target folder: {target_dir} (reading result files, writing summary files)")
 
-    # Initialize data structures
-    consolidated = defaultdict(list)
-    ISSUE_TYPES, quality, format_style_counts, item_count_stats, cleanup_rules_agg = _initialize_issue_types_and_aggregations()
-    format_aggs = _build_format_aggregations()
-    state = _create_aggregation_state(consolidated, quality, format_style_counts, item_count_stats, cleanup_rules_agg, format_aggs)
+    state = AggregationState()   # every table starts empty
 
     # Display filter parameters
     filters_applied = _describe_active_filters(options)
@@ -292,10 +248,7 @@ def summarize_results(options):
         process_trial_set(trial_set, state)
 
     # Compute quality and consistency
-    consolidated_dict = dict(consolidated)
-    format_consistency, quality_issues_dict = _compute_quality_and_consistency(
-        consolidated_dict, trial_sets, state.format_aggs, state.quality,
-        state.format_style_counts, state.cleanup_rules_agg, ISSUE_TYPES)
+    format_consistency, quality_issues_dict = _compute_quality_and_consistency(trial_sets, state)
 
     # Write results and reports
     quality_results = QualityAnalysisResults(
@@ -307,16 +260,14 @@ def summarize_results(options):
     return _write_results_and_reports(state, quality_results, report_options)
 
 
-def _compute_quality_and_consistency(consolidated_dict, trial_sets, format_aggs, quality_ctx,
-                                     format_style_counts, cleanup_rules_agg, ISSUE_TYPES):
+def _compute_quality_and_consistency(trial_sets, state):
     """Compute cross-trial consistency flags and build quality issues dict.
     Returns (format_consistency, quality_issues_dict)."""
     # Detect treatment consistency for each trial set.
-    TREATMENT_FIELDS = ["formatStyle", "codeblock"]
-    format_consistency = _compute_format_consistency(consolidated_dict, TREATMENT_FIELDS)
+    format_consistency = _compute_format_consistency(dict(state.consolidated), TREATMENT_FIELDS)
 
     # Compute cross-trial case inconsistency using trial sets.
-    _flag_case_inconsistencies(trial_sets, quality_ctx)
+    _flag_case_inconsistencies(trial_sets, state.quality)
 
     # Case-consistency detection is done with "case"/"consistentCase" now --
     # strip them so they don't clutter the final results.json metadata.
@@ -325,22 +276,17 @@ def _compute_quality_and_consistency(consolidated_dict, trial_sets, format_aggs,
             trial.metadata.pop("case", None)
             trial.metadata.pop("consistentCase", None)
 
-    # Detect format rule inconsistencies for each format using trial sets.
-    for fmt_meta in format_aggs.values():
-        _flag_format_inconsistencies(trial_sets, quality_ctx,
-                                      fmt_meta['label'], fmt_meta['issue_key'])
+    # Detect format rule inconsistencies, one format at a time (formats.json inconsistency_issue).
+    for format_name, issue_key in inconsistency_issue_formats().items():
+        _flag_format_inconsistencies(trial_sets, state.quality, format_name, issue_key)
 
-    # Build quality_issues_dict from trial sets
-    quality_issues_dict = _build_quality_issues_dict(
-        trial_sets, format_consistency, format_style_counts, quality_ctx,
-        cleanup_rules_agg, ISSUE_TYPES, TREATMENT_FIELDS)
+    quality_issues_dict = _build_quality_issues_dict(trial_sets, format_consistency, state)
 
     return format_consistency, quality_issues_dict
 
 
 def _write_results_and_reports(state, quality_results, options):
     """Write all result files and reports. Returns True on success, False on error."""
-    TREATMENT_FIELDS = ["formatStyle", "codeblock"]
     consolidated_dict = dict(state.consolidated)
     try:
         write_results_and_quality_json(consolidated_dict, quality_results.quality_issues_dict, options)

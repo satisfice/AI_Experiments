@@ -13,10 +13,10 @@ import sys
 import argparse
 from pathlib import Path
 
-# Ensure summarize.py is importable when run from any working directory
+# Ensure this folder's modules are importable when run from any working directory
 sys.path.insert(0, str(Path(__file__).parent))
 
-from summarize import (
+from process_single_file import (
     detect_intended_format,
     detect_format_style,
     PARSERS,

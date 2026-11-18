@@ -10,7 +10,6 @@ Run (from experiments/AIOutputFormat):
 
 import sys
 import unittest
-from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -19,7 +18,7 @@ import generate_report  # noqa: E402
 import set_report  # noqa: E402
 import summarize  # noqa: E402
 from config import abbreviate_model_name, summary_model_keys  # noqa: E402
-from data_models import ItemCountKey, QualityContext, Trial, TrialKey  # noqa: E402
+from data_models import AggregationState, ItemCountKey, QualityContext, Trial, TrialKey  # noqa: E402
 from trial_loading import update_aggregations_from_trial  # noqa: E402
 
 DATED_MODEL = "claudehaiku4520251001"
@@ -48,16 +47,13 @@ class DatedModelIssuesTests(unittest.TestCase):
     """Issues recorded while loading trials are found when the quality output is built."""
 
     def test_item_and_format_issues_reach_the_quality_output(self):
-        issue_types, quality, style_counts, item_counts, cleanup = summarize._initialize_issue_types_and_aggregations()
-        state = summarize._create_aggregation_state(defaultdict(list), quality, style_counts, item_counts, cleanup,
-                                                    summarize._build_format_aggregations())
+        state = AggregationState()
         trials = [trial(1, item_issues={"trailing-punctuation": "cat."}, format_issues=["non-western-characters"]),
                   trial(2)]
         for t in trials:
             update_aggregations_from_trial(t, state)
         sets = summarize._group_trials_into_sets(trials)
-        output = summarize._build_quality_issues_dict(sets, {}, state.format_style_counts, state.quality,
-                                                      state.cleanup_rules_agg, issue_types, ["formatStyle", "codeblock"])
+        output = summarize._build_quality_issues_dict(sets, {}, state)
         prompt = output["claudehaiku45"]["None"]["JSON"]["soft"]["exp"]["animals"]
         self.assertEqual([{"instance": "cat.", "source": trials[0].filename}], prompt["trailing-punctuation"])
         self.assertEqual([trials[0].filename], [e["instance"] for e in prompt["non-western-characters"]])

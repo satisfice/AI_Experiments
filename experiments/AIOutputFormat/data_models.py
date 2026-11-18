@@ -3,12 +3,13 @@
 
 Separated to avoid circular imports."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple, Optional, List
 
 from config import abbreviate_model_name
+from issue_registry import ISSUE_TYPES
 
 # Default folder summarize.py reads result files from and writes its summary files to
 # (overridden with --target/-t; generate_report.py and results_to_*.py use the same default).
@@ -233,19 +234,24 @@ class TrialSet:
         return issues
 
 
+def _registered_quality() -> QualityContext:
+    """A QualityContext that accepts only the issue types in quality_issues.json."""
+    return QualityContext(issue_types=frozenset(ISSUE_TYPES))
+
+
 @dataclass
 class AggregationState:
-    """Bundles all mutable aggregation structures to avoid parameter explosion.
-    The tables are flat dicts keyed by TrialKey (ItemCountKey for item counts)."""
-    consolidated: dict
-    quality: QualityContext                 # quality issues and their source files
-    format_style_counts: dict               # TrialKey -> Counter(formatStyle or format issue -> files)
-    item_count_stats: dict                  # ItemCountKey -> [item count of each file]
-    cleanup_rules_agg: dict                 # TrialKey -> Counter(cleanup rule -> trials)
-    format_aggs: dict
-    skipped_trials: list
-    zero_item_files: list
-    source_items: set
+    """Everything summarize.py accumulates while reading trials. AggregationState() starts
+    with every table empty. The tables are flat dicts keyed by TrialKey (ItemCountKey for
+    item counts)."""
+    consolidated: dict = field(default_factory=lambda: defaultdict(list))         # extension -> [trial entries]
+    quality: QualityContext = field(default_factory=_registered_quality)          # quality issues and their source files
+    format_style_counts: dict = field(default_factory=lambda: defaultdict(Counter))  # TrialKey -> Counter(formatStyle or format issue -> files)
+    item_count_stats: dict = field(default_factory=lambda: defaultdict(list))     # ItemCountKey -> [item count of each file]
+    cleanup_rules_agg: dict = field(default_factory=lambda: defaultdict(Counter))  # TrialKey -> Counter(cleanup rule -> trials)
+    skipped_trials: list = field(default_factory=list)
+    zero_item_files: list = field(default_factory=list)
+    source_items: set = field(default_factory=set)
 
 
 @dataclass

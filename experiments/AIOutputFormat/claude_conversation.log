@@ -844,3 +844,7 @@ CLAUDE: Removed Bash(python:*), Bash(python3:*), Bash(../../.venv/Scripts/python
 USER: Remove pip install and the format_runner rule
 
 CLAUDE: Removed Bash(pip install:*) and Bash(venv/Scripts/python format_runner.py -v) from .claude/settings.local.json (31 rules remain, JSON valid).
+
+USER: Does _create_aggregation_state do anything useful? Is it overly complex? / Yes (simplify). Focus on simplicity, clarity, code hygiene, and maintainability.
+
+CLAUDE: AggregationState has defaults for every field (AggregationState() starts empty); _initialize_issue_types_and_aggregations, _build_format_aggregations, _create_aggregation_state and format_aggs removed; _compute_quality_and_consistency(trial_sets, state) and _build_quality_issues_dict(trial_sets, format_consistency, state); TREATMENT_FIELDS one constant; 17 unused imports removed from summarize.py; format_runner.py imports from process_single_file. Soft and hard summaries byte-identical before/after (console too). 159 tests pass. CodeScene: three argument findings gone; data_models, format_runner, test 10. claude_errors.log entry.
