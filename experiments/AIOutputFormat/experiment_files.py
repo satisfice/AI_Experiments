@@ -65,7 +65,8 @@ class RunSettings:
     """All experiment.py command-line parameters (field names match the click options).
 
     Missing values are filled in interactively by fill_missing_settings. Every field
-    except restart, assume_yes and start_ollama is saved to .experiment_last_run.json.
+    except restart, assume_yes, start_ollama and save_config is saved to
+    .experiment_last_run.json (unless save_config is False, when nothing is saved).
     """
     models: Tuple[str, ...]
     formats: List[str]
@@ -78,6 +79,7 @@ class RunSettings:
     restart: bool = False
     assume_yes: bool = False
     start_ollama: bool = True
+    save_config: bool = True           # False (--no-save-config): leave .experiment_last_run.json alone
 
 
 def temperature_tag(supports_temp: bool, temp_component: Optional[str]) -> str:

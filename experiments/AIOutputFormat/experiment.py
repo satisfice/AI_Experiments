@@ -753,7 +753,8 @@ def start_manifest(settings: RunSettings, resume_mode: bool, run_id: str) -> Pro
     items = build_items(config, resume_mode)
     present = sum(1 for item in items if item["present_at_start"])
     manifest_path, log_path = write_manifest(run_id, config, items)
-    save_run_config(settings, manifest=manifest_path.as_posix())
+    if settings.save_config:   # --no-save-config: leave .experiment_last_run.json as it was
+        save_run_config(settings, manifest=manifest_path.as_posix())
     progress = ProgressLog(log_path, total=len(items), done_at_start=present)
     progress.started(manifest_path)
     click.echo(f"Manifest: {manifest_path.as_posix()} ({len(items)} outputs: {present} already present, "
@@ -762,9 +763,10 @@ def start_manifest(settings: RunSettings, resume_mode: bool, run_id: str) -> Pro
     return progress
 
 
-def finish_manifest(progress: ProgressLog, skipped_models: Dict[str, str]) -> None:
-    """Mark the run completed and close the progress log with its outcome."""
-    mark_run_completed()
+def finish_manifest(progress: ProgressLog, skipped_models: Dict[str, str], save_config: bool) -> None:
+    """Mark the run completed (unless --no-save-config) and close the progress log with its outcome."""
+    if save_config:
+        mark_run_completed()
     if skipped_models:
         progress.finished("RUN COMPLETE WITH MISSING ITEMS", "; models skipped: " + ", ".join(
             f"{m} ({skipped_models[m]})" for m in sorted(skipped_models)))
@@ -789,7 +791,7 @@ def run_batch(settings: RunSettings, resume_mode: bool) -> None:
     except BaseException as e:  # KeyboardInterrupt and SystemExit included; re-raised below
         progress.finished("RUN INTERRUPTED", f": {type(e).__name__}")
         raise
-    finish_manifest(progress, batch.skipped_models)
+    finish_manifest(progress, batch.skipped_models, settings.save_config)
     print_final_summary(batch.skipped_models)
 
 
@@ -856,6 +858,10 @@ def stop_for_call_log(error: CallLogUnavailable) -> None:
 @click.option('--start-ollama/--no-start-ollama', 'start_ollama', default=True,
               help='If an Ollama model is selected and Ollama is not running, start "ollama serve" '
                    'in the background (default: start). It is left running afterwards.')
+@click.option('--save-config/--no-save-config', 'save_config', default=True,
+              help="Save this run's settings to .experiment_last_run.json, which the next run offers "
+                   'as its defaults and experiment_server.py shows (default: save). Use --no-save-config '
+                   'for test or check runs that should not replace the saved settings.')
 def main(**options):
     """
     Generate LLM outputs with specified format(s), model(s), prompt(s), experiment(s), and temperature(s).

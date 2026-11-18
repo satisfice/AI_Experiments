@@ -336,6 +336,18 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         second = self.run_cli(self.args(iterations=1, extra=("--yes", "--restart")))
         self.assert_snapshot("restart_flag", [first, second])
 
+    def test_no_save_config_leaves_saved_settings(self):
+        """--no-save-config: the run happens, but .experiment_last_run.json keeps the previous
+        run's settings (neither the start nor the completed mark is written)."""
+        self.run_cli(self.args(iterations=1))
+        last_run = self.tmp / ".experiment_last_run.json"
+        saved = last_run.read_text(encoding="utf-8")
+        outputs_before = len(list((self.tmp / "results").glob("*")))
+        result = self.run_cli(self.args(iterations=2, extra=("--yes", "--no-save-config")))
+        self.assertTrue(result.startswith("exit=0"), result[:300])
+        self.assertGreater(len(list((self.tmp / "results").glob("*"))), outputs_before, "the run produced nothing")
+        self.assertEqual(saved, last_run.read_text(encoding="utf-8"))
+
     def test_calls_carry_trial_metadata(self):
         """Every model call is sent with call-log metadata naming its output file, run and
         attempt, so summarize.py can find a trial's calls; a retry keeps the output file."""

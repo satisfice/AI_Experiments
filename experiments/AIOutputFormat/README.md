@@ -226,6 +226,7 @@ python experiment.py -m <model> -f <format> -p <prompt_file> -e <experiment>
 - `-y, --yes`: Non-interactive mode. Auto-answers yes to "Continue with experiment?" (shown when a model is unreachable) and "Resume from where you left off?", and uses the model default temperature if no `-t` is given. Other missing parameters are still prompted for, so supply them all on the command line. Used by `experiment_server.py`.
 
 - `--start-ollama / --no-start-ollama`: If any selected model runs on Ollama and the Ollama server isn't answering at `http://localhost:11434`, start `ollama serve` in the background before the model access check (default: start). See `ollama_service.py`.
+- `--save-config / --no-save-config`: Save the run's settings to `.experiment_last_run.json`, which the next run offers as defaults and `experiment_server.py` shows (default: save). With `--no-save-config` the run proceeds as usual (manifest, progress log, call log) but the file is left as it was. Use it for test or check runs so they do not replace your saved settings (since 2026-11-17; before then Claude Code's check runs, e.g. `libcheck` on 2026-11-14, overwrote them).
 
 Before anything else, `experiment.py` checks that MongoDB is up for the call log (see "Call log" under Configuration); it does not run without it. Every model call it makes, including the short access check of each model before the run, is recorded there. The access check reported ERROR for every model from 2026-11-09 until 2026-11-12 because of a bug, so a run with `--yes` went ahead regardless.
 
@@ -258,7 +259,7 @@ Before 2026-11-13 a 404 failed every trial of that model one by one. The final s
 
 Any parameter left off the command line is prompted for interactively, offering the previous run's value (saved in `.experiment_last_run.json`) as a default. The previous-configuration display also shows that run's status, e.g. `UNFINISHED: did not finish (223 of 240 outputs present, 17 missing)`.
 
-`.experiment_last_run.json` is written when a run **starts**, with `"completed": false`, and marked `"completed": true` (plus a `"finished"` time) when it ends normally. A run that is stopped, crashes or is killed (for example by a Windows restart) therefore stays recorded as the most recent run, and is recognised as unfinished. Files written before 2026-11-07 were only saved when a run finished, so an interrupted run never replaced them.
+Unless `--no-save-config` is given, `.experiment_last_run.json` is written when a run **starts**, with `"completed": false`, and marked `"completed": true` (plus a `"finished"` time) when it ends normally. A run that is stopped, crashes or is killed (for example by a Windows restart) therefore stays recorded as the most recent run, and is recognised as unfinished. Files written before 2026-11-07 were only saved when a run finished, so an interrupted run never replaced them.
 
 **Run manifest and progress log (`runs/`):**
 

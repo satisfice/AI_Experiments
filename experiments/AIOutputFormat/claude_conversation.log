@@ -848,3 +848,7 @@ CLAUDE: Removed Bash(pip install:*) and Bash(venv/Scripts/python format_runner.p
 USER: Does _create_aggregation_state do anything useful? Is it overly complex? / Yes (simplify). Focus on simplicity, clarity, code hygiene, and maintainability.
 
 CLAUDE: AggregationState has defaults for every field (AggregationState() starts empty); _initialize_issue_types_and_aggregations, _build_format_aggregations, _create_aggregation_state and format_aggs removed; _compute_quality_and_consistency(trial_sets, state) and _build_quality_issues_dict(trial_sets, format_consistency, state); TREATMENT_FIELDS one constant; 17 unused imports removed from summarize.py; format_runner.py imports from process_single_file. Soft and hard summaries byte-identical before/after (console too). 159 tests pass. CodeScene: three argument findings gone; data_models, format_runner, test 10. claude_errors.log entry.
+
+USER: At startup, does experiment.py show the result of the preview experiment, or of the runs started by the bot's checks? / 1. No (do not restore). 2. Yes (add --no-save-config).
+
+CLAUDE: Neither the preview nor the tests write .experiment_last_run.json; real runs do, so it showed Claude's libcheck check run (2026-11-14). Added --save-config/--no-save-config (default save): with --no-save-config neither the start save nor the completed mark is written. Test added (fails without the change); 160 tests pass; CodeScene 10. README; claude_errors.log entry; memory note.
