@@ -13,7 +13,6 @@ from fnmatch import fnmatch
 
 from process_single_file import parse_filename_metadata, is_standard_filename
 from file_io import find_results_file, is_summary_file
-from config import TEMPERATURE_FIX_DATE
 
 # Default results directory; can be overridden for testing or alternate paths
 DEFAULT_RESULTS_DIR = Path("results")
@@ -81,17 +80,12 @@ class TemperatureChoice:
     label: str
 
 
-def _temperature_label(value: str, earliest_time: str) -> str:
-    if value == DEFAULT_TEMPERATURE:
-        return "model default (txx: no temperature sent)"
-    if earliest_time < TEMPERATURE_FIX_DATE:
-        return f"{value} (includes trials from before {TEMPERATURE_FIX_DATE}, which ran at the model default)"
-    return value
+DEFAULT_TEMPERATURE_LABEL = "model default (txx: no temperature sent)"
 
 
-def _earliest_time_by_temperature(results_dir: Path) -> dict:
-    """{temperature filter value: earliest output-file time} for the output files in results_dir."""
-    earliest = {}
+def _temperature_keys(results_dir: Path) -> set:
+    """The temperature filter values of the output files in results_dir."""
+    keys = set()
     for file_path in results_dir.iterdir() if results_dir.exists() else []:
         if not should_collect_from_file(file_path):
             continue
@@ -100,19 +94,18 @@ def _earliest_time_by_temperature(results_dir: Path) -> dict:
         except Exception:
             continue
         if "model" in metadata:
-            key, time = temperature_key(metadata.get("temperature")), metadata.get("time", "")
-            earliest[key] = min(earliest.get(key, time), time)
-    return earliest
+            keys.add(temperature_key(metadata.get("temperature")))
+    return keys
 
 
 def temperature_choices(results_dir: Path = None) -> List[TemperatureChoice]:
-    """Every temperature among the output files in results_dir, numbers ascending, then the
-    model default (txx files), each labelled; values with files written before the
-    temperature fix are marked."""
-    earliest = _earliest_time_by_temperature(results_dir or DEFAULT_RESULTS_DIR)
-    order = sorted((k for k in earliest if k != DEFAULT_TEMPERATURE), key=float)
-    order += [DEFAULT_TEMPERATURE] if DEFAULT_TEMPERATURE in earliest else []
-    return [TemperatureChoice(k, _temperature_label(k, earliest[k])) for k in order]
+    """Every temperature among the output files in results_dir: numbers ascending (shown as
+    the number), then the model default (txx files)."""
+    keys = _temperature_keys(results_dir or DEFAULT_RESULTS_DIR)
+    choices = [TemperatureChoice(k, k) for k in sorted(keys - {DEFAULT_TEMPERATURE}, key=float)]
+    if DEFAULT_TEMPERATURE in keys:
+        choices.append(TemperatureChoice(DEFAULT_TEMPERATURE, DEFAULT_TEMPERATURE_LABEL))
+    return choices
 
 
 def matches_model_pattern(model_name: str, pattern: str) -> bool:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """summarize.py's temperature and experiment filters: the interactive menu lists every
-temperature (model default included, values with pre-2026-11-05 files marked) and its answers
+temperature (model default included, values shown plainly) and its answers
 are applied; several experiments and temperatures can be chosen, on the command line, in the
 menu and in the web front end. Before 2026-11-17 the menu's temperature choice was ignored,
 txx trials were not listed, and several experiments silently meant all.
@@ -51,12 +51,13 @@ class TemperatureValueTests(FolderTestCase):
         with self.assertRaises(ValueError):
             normalize_temperature_filter("warm")
 
-    def test_choices_list_default_and_mark_pre_fix_values(self):
+    def test_choices_list_values_plainly_then_default(self):
+        # 0.8 has a file from before 2026-11-05; the menu does not annotate it (set_report.py warns instead)
         choices = temperature_choices(self.folder)
         self.assertEqual(["0.1", "0.8", "default"], [c.value for c in choices])
         labels = {c.value: c.label for c in choices}
         self.assertEqual("0.1", labels["0.1"])
-        self.assertIn("before 2026-11-05", labels["0.8"])
+        self.assertEqual("0.8", labels["0.8"])
         self.assertIn("model default", labels["default"])
 
 
