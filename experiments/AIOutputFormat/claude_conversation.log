@@ -872,3 +872,7 @@ CLAUDE: cli_helpers.resolve_target shared by both servers (moved from summarize_
 USER: Is this misleading? (summarize.py interactive menu: Available Temperatures 1. 0.1 2. 0.8 0. (none/skip))
 
 CLAUDE: Yes, and the choice is ignored: _run_interactive_mode never applies the selected temperatures. txx (model-default) trials are not listed but are included; "0. (none/skip)" reads like "temperature none"; 0.1/0.8 include pre-2026-11-05 files that ran at default; multiple experiments silently become all. Proposed fixes; awaiting decision. claude_errors.log entry.
+
+USER: Do all of them (temperature menu fixes)
+
+CLAUDE: Done. cli_helpers: temperature_key, normalize_temperature_filter, TemperatureChoice/temperature_choices (model default listed, pre-2026-11-05 values marked), SelectionRequest values/skip_label. summarize.py: -e and --temperature repeatable (validated), interactive answers applied, skip wording; trial_loading filters take several experiments/temperatures (options object). SummarizeFilters.experiments/temperatures. summarize_server passes every selection and labels temperatures; summarize_frontend renders labels. TEMPERATURE_FIX_DATE moved to config.py. tests/test_temperature_filters.py (7); 175 tests pass. animals_100: unfiltered summary identical; default -> 287 txx trials; 08+0.1 -> 560 trials. CodeScene: summarize 9.53 -> 9.68, others 10. README.

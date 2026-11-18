@@ -278,9 +278,9 @@ class SummarizeFilters:
     filename_filter: Optional[str] = None    # Legacy filter: substring match on filename (e.g., "experiment1")
     model: Optional[str] = None              # Include only this model (e.g., "gpt4"); None includes all
     format_type: Optional[str] = None        # Filter by file format/extension (e.g., "json", "txt")
-    experiment: Optional[str] = None         # Filter by experiment name (e.g., "animals5")
+    experiments: tuple = ()                  # Include only these experiments (e.g., ("animals5",)); () includes all
     timestamp: Optional[str] = None          # Filter by timestamp (e.g., "202602061922")
-    temperature: Optional[float] = None      # Filter by temperature (e.g., 1.0)
+    temperatures: tuple = ()                 # Include only these temperatures ("0.8", "default" = txx); () includes all
     max_item_length: int = 25                # Items longer than this are flagged
     analysis: bool = False                   # Whether to generate the analysis report
     exclude_model: Optional[tuple] = None    # Model name patterns to EXCLUDE (e.g., ("gpt4", "llama*"))

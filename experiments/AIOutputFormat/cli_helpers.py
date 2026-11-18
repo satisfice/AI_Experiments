@@ -5,6 +5,7 @@ Designed for both CLI and HTML frontends. Pure functions return data structures;
 IO (click, HTML rendering) is kept in the presentation layer."""
 
 import argparse
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Tuple, Set, Optional
@@ -12,6 +13,7 @@ from fnmatch import fnmatch
 
 from process_single_file import parse_filename_metadata, is_standard_filename
 from file_io import find_results_file, is_summary_file
+from config import TEMPERATURE_FIX_DATE
 
 # Default results directory; can be overridden for testing or alternate paths
 DEFAULT_RESULTS_DIR = Path("results")
@@ -31,12 +33,86 @@ SKIP_PATTERNS = {"spreadsheet.csv"}
 @dataclass
 class SelectionRequest:
     """Platform-agnostic representation of a selection prompt.
-    Can be rendered by CLI (via click.prompt) or HTML (via form)."""
+    Can be rendered by CLI (via click.prompt) or HTML (via form). choices are shown;
+    values (same order) are what a selection returns, when they differ from the labels.
+    skip_label says what choosing nothing means."""
     title: str
     choices: List[str]
     allow_none: bool = True
     allow_multiple: bool = False
     description: Optional[str] = None
+    values: Optional[List[str]] = None
+    skip_label: str = "skip"
+
+    def selected(self, indices: List[int]) -> List[str]:
+        """The values (or, without values, the choices) at the given indices."""
+        source = self.values if self.values is not None else self.choices
+        return [source[i] for i in indices]
+
+
+# -- Temperature filter values --------------------------------------------------------
+# A trial's temperature for filtering is its value as text ("0.8"), or DEFAULT_TEMPERATURE
+# for txx files, where no temperature was sent and the model's default applied.
+
+DEFAULT_TEMPERATURE = "default"
+_DEFAULT_WORDS = {"default", "txx", "xx", "none"}
+
+
+def temperature_key(temperature) -> str:
+    """The filter value for a file's parsed temperature: "0.8", or "default" for None (txx)."""
+    return DEFAULT_TEMPERATURE if temperature is None else str(float(temperature))
+
+
+def normalize_temperature_filter(text) -> str:
+    """A temperature typed as a filter: "0.8", "0.80" or the 2-digit filename form "08" give
+    "0.8"; "default", "txx", "xx" or "none" give "default". ValueError for anything else."""
+    value = str(text).strip().lower()
+    if value in _DEFAULT_WORDS:
+        return DEFAULT_TEMPERATURE
+    if re.fullmatch(r"\d{2}", value):
+        return str(int(value) / 10)
+    return str(float(value))
+
+
+@dataclass(frozen=True)
+class TemperatureChoice:
+    """One temperature found among the result files: its filter value and how menus show it."""
+    value: str
+    label: str
+
+
+def _temperature_label(value: str, earliest_time: str) -> str:
+    if value == DEFAULT_TEMPERATURE:
+        return "model default (txx: no temperature sent)"
+    if earliest_time < TEMPERATURE_FIX_DATE:
+        return f"{value} (includes trials from before {TEMPERATURE_FIX_DATE}, which ran at the model default)"
+    return value
+
+
+def _earliest_time_by_temperature(results_dir: Path) -> dict:
+    """{temperature filter value: earliest output-file time} for the output files in results_dir."""
+    earliest = {}
+    for file_path in results_dir.iterdir() if results_dir.exists() else []:
+        if not should_collect_from_file(file_path):
+            continue
+        try:
+            metadata = parse_filename_metadata(file_path.name)
+        except Exception:
+            continue
+        if "model" in metadata:
+            key, time = temperature_key(metadata.get("temperature")), metadata.get("time", "")
+            earliest[key] = min(earliest.get(key, time), time)
+    return earliest
+
+
+def temperature_choices(results_dir: Path = None) -> List[TemperatureChoice]:
+    """Every temperature among the output files in results_dir, numbers ascending, then the
+    model default (txx files), each labelled; values with files written before the
+    temperature fix are marked."""
+    earliest = _earliest_time_by_temperature(results_dir or DEFAULT_RESULTS_DIR)
+    order = sorted((k for k in earliest if k != DEFAULT_TEMPERATURE), key=float)
+    order += [DEFAULT_TEMPERATURE] if DEFAULT_TEMPERATURE in earliest else []
+    return [TemperatureChoice(k, _temperature_label(k, earliest[k])) for k in order]
 
 
 def matches_model_pattern(model_name: str, pattern: str) -> bool:
@@ -142,7 +218,7 @@ def collect_available_values(results_dir: Path = None) -> Tuple[List[str], List[
 def build_selection_requests(
     experiments: List[str],
     models: List[str],
-    temperatures: List[float]
+    temperatures: List[TemperatureChoice]
 ) -> List[SelectionRequest]:
     """Build SelectionRequest objects for interactive mode.
 
@@ -153,28 +229,28 @@ def build_selection_requests(
         requests.append(SelectionRequest(
             title="Available Experiments",
             choices=experiments,
-            allow_none=True,
             allow_multiple=True,
-            description="Select experiments to include"
+            description="Select experiments to include (one or more)",
+            skip_label="include all experiments",
         ))
 
     if models:
         requests.append(SelectionRequest(
             title="Available Models to Exclude",
             choices=models,
-            allow_none=True,
             allow_multiple=True,
-            description="Select models to exclude from analysis"
+            description="Select models to exclude from analysis",
+            skip_label="exclude none",
         ))
 
     if temperatures:
-        temp_strs = [str(t) for t in temperatures]
         requests.append(SelectionRequest(
             title="Available Temperatures",
-            choices=temp_strs,
-            allow_none=True,
+            choices=[t.label for t in temperatures],
+            values=[t.value for t in temperatures],
             allow_multiple=True,
-            description="Select temperatures to include"
+            description="Select temperatures to include",
+            skip_label="include all temperatures, model default included",
         ))
 
     return requests

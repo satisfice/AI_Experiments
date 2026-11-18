@@ -229,15 +229,17 @@
             renderSection('promptsCheckboxes', availableData.prompts || [], 'prompts', true);
             renderSection('hardnessCheckboxes', availableData.hardness_values || [], 'hardness', true);
             renderSection('modelsCheckboxes', availableData.models, 'models', true);
-            renderSection('temperaturesCheckboxes', availableData.temperatures, 'temperatures', true);
+            renderSection('temperaturesCheckboxes', availableData.temperatures, 'temperatures', true,
+                          availableData.temperature_labels || {});
         }
 
-        function renderSection(elementId, items, sectionName, checkByDefault) {
+        // labels (optional) maps a value to the text shown, e.g. "default" -> "model default (txx: ...)"
+        function renderSection(elementId, items, sectionName, checkByDefault, labels = {}) {
             const container = document.getElementById(elementId);
             container.innerHTML = items.map(item => `
                 <div class="checkbox-item">
                     <input type="checkbox" id="${sectionName}_${item}" ${checkByDefault ? 'checked' : ''} data-section="${sectionName}" data-value="${item}">
-                    <label for="${sectionName}_${item}">${item}</label>
+                    <label for="${sectionName}_${item}">${labels[item] || item}</label>
                 </div>
             `).join('');
         }

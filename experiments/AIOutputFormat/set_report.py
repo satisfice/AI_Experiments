@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional
 
-from config import abbreviate_model_name, summary_model_keys
+from config import TEMPERATURE_FIX_DATE, abbreviate_model_name, summary_model_keys
 from issue_registry import issue_label, issue_level, normalize_issue_keys, normalize_issue_list
 from file_io import QUALITY_FILENAME, companion_path, find_results_file
 
@@ -36,7 +36,6 @@ NOT_OUTPUT_EXTENSIONS = {"log"}
 
 # Results before this date labelled tNN actually ran at the model's default temperature
 # (temperature was not sent to the API until the 2026-11-05 fix).
-TEMPERATURE_FIX_DATE = "2026-11-05"
 
 # ---------------------------------------------------------------------------
 # Cleanup rule groups. Edit here when cleanup_rules.json gains a rule.

@@ -14,6 +14,10 @@ def load_formats_config():
         return json.load(f)
 
 
+# Temperature was not sent to the APIs before this date: tNN files written earlier ran at the
+# model's default temperature whatever their name says (set_report.py, cli_helpers.py).
+TEMPERATURE_FIX_DATE = "2026-11-05"
+
 # Load format extensions and valid formats from formats.json
 _formats_config = load_formats_config()
 FORMAT_EXTENSIONS = {fmt: info['extension'] for fmt, info in _formats_config.items()}

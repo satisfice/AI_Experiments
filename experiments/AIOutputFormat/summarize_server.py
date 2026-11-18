@@ -10,7 +10,7 @@ from flask import Flask, jsonify, request, send_file
 # Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent))
 
-from cli_helpers import collect_available_values, resolve_target
+from cli_helpers import collect_available_values, resolve_target, temperature_choices
 from data_models import DEFAULT_TARGET_DIR
 
 app = Flask(__name__, static_folder=None)
@@ -72,14 +72,17 @@ def available_values():
     """Get available experiments, models, temperatures, prompts, and format hardness values
     from the result files in the target folder (?target=FOLDER, default results)."""
     target_dir = resolve_target(request.args.get("target"))
-    experiments, models, temperatures = collect_available_values(target_dir)
+    experiments, models, _temperatures = collect_available_values(target_dir)
+    temperatures = temperature_choices(target_dir)
     prompts, hardness_values = get_format_prompts_and_hardness(target_dir)
     return jsonify({
         "target": str(target_dir),
         "target_exists": target_dir.is_dir(),
         "experiments": experiments,
         "models": models,
-        "temperatures": [str(t) for t in temperatures],
+        # Filter values ("0.8", "default" for txx files) and how the page labels them
+        "temperatures": [t.value for t in temperatures],
+        "temperature_labels": {t.value: t.label for t in temperatures},
         "prompts": prompts,
         "hardness_values": hardness_values
     })
@@ -107,22 +110,17 @@ def summarize():
     # Build command
     cmd = [sys.executable, "summarize.py"]
 
-    # Add experiments filter
-    if params.get("experiments"):
-        cmd.extend(["--experiment", params["experiments"][0]])
+    # Every selected experiment (summarize.py -e is repeatable)
+    for experiment in params.get("experiments", []):
+        cmd.extend(["--experiment", experiment])
 
     # Add model exclusions
     for model in params.get("exclude_model", []):
         cmd.extend(["--exclude-model", model])
 
-    # Add temperature filter (use first selected)
-    if params.get("temperatures"):
-        try:
-            temp = float(params["temperatures"][0]) if params["temperatures"][0] != "xx" else None
-            if temp is not None:
-                cmd.extend(["--temperature", str(temp)])
-        except (ValueError, IndexError):
-            pass
+    # Every selected temperature ("default" = txx files); summarize.py checks each value
+    for temperature in params.get("temperatures", []):
+        cmd.extend(["--temperature", str(temperature)])
 
     cmd.extend(["--target", str(resolve_target(params.get("target")))])
     cmd.append("--no-prompt")

@@ -22,7 +22,7 @@ from format_registry import format_name, matches_format
 from hard_spec import HardSpecTrial, hard_spec_breaches, hard_spec_for
 from parsing_common import strip_unbalanced_codefence
 from data_models import Trial, AggregationState, TrialKey, ItemCountKey
-from cli_helpers import matches_model_pattern
+from cli_helpers import matches_model_pattern, temperature_key
 from file_io import is_summary_file
 
 # Result files are read from options.target_dir (results/ unless summarize.py -t is given).
@@ -61,11 +61,9 @@ def _read_result_file_content(file_path):
             return None
 
 
-def _check_experiment_filter(filename_metadata, experiment):
-    """Check if file's experiment matches filter."""
-    if experiment and filename_metadata.get("experiment") != experiment:
-        return False
-    return True
+def _check_experiment_filter(filename_metadata, experiments):
+    """True if the file's experiment is one of the selected experiments (or none are selected)."""
+    return not experiments or filename_metadata.get("experiment") in experiments
 
 
 def _check_model_filters(filename_metadata, model, exclude_model):
@@ -78,16 +76,10 @@ def _check_model_filters(filename_metadata, model, exclude_model):
     return True
 
 
-def _check_temperature_filter(filename_metadata, temperature):
-    """Check if file's temperature matches filter."""
-    if temperature is None:
-        return True
-    file_temp = filename_metadata.get("temperature")
-    try:
-        temp_filter = float(temperature)
-    except (ValueError, TypeError):
-        return False
-    return file_temp == temp_filter
+def _check_temperature_filter(filename_metadata, temperatures):
+    """True if the file's temperature ("0.8", or "default" for txx files) is one of the selected
+    temperatures (or none are selected)."""
+    return not temperatures or temperature_key(filename_metadata.get("temperature")) in temperatures
 
 
 def _check_timestamp_filter(file_name, timestamp):
@@ -98,13 +90,14 @@ def _check_timestamp_filter(file_name, timestamp):
     return file_timestamp == timestamp
 
 
-def _passes_metadata_filters(filename_metadata, file_name, experiment, model, exclude_model, temperature, timestamp):
-    """Check whether a file's parsed filename metadata passes all active filters."""
+def _passes_metadata_filters(filename_metadata, file_name, options):
+    """Check whether a file's parsed filename metadata passes all active filters (options:
+    SummarizeFilters)."""
     return (
-        _check_experiment_filter(filename_metadata, experiment) and
-        _check_model_filters(filename_metadata, model, exclude_model) and
-        _check_temperature_filter(filename_metadata, temperature) and
-        _check_timestamp_filter(file_name, timestamp)
+        _check_experiment_filter(filename_metadata, options.experiments) and
+        _check_model_filters(filename_metadata, options.model, options.exclude_model) and
+        _check_temperature_filter(filename_metadata, options.temperatures) and
+        _check_timestamp_filter(file_name, options.timestamp)
     )
 
 
@@ -270,8 +263,7 @@ def _parse_and_build_file_metadata(
 
     filename_metadata = parse_filename_metadata(file_path.name)
 
-    if not _passes_metadata_filters(filename_metadata, file_path.name, options.experiment,
-                                     options.model, options.exclude_model, options.temperature, options.timestamp):
+    if not _passes_metadata_filters(filename_metadata, file_path.name, options):
         return None, None, None
 
     source_items = list(items)  # raw parser output, kept for unique_source_items.txt

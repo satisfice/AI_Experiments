@@ -10,9 +10,8 @@ from utils import format_error
 from format_registry import format_name, inconsistency_issue_formats
 from issue_registry import ISSUE_TYPES
 from cli_helpers import (
-    parse_selection_input, validate_selection_indices,
-    extract_selection_from_indices, collect_available_values,
-    build_selection_requests
+    parse_selection_input, validate_selection_indices, collect_available_values,
+    build_selection_requests, normalize_temperature_filter, temperature_choices
 )
 from reporting import (
     print_analysis_report
@@ -63,8 +62,8 @@ def _describe_active_filters(options):
     filters_applied = []
     if options.filename_filter:
         filters_applied.append(f"filename: {options.filename_filter}")
-    if options.experiment:
-        filters_applied.append(f"experiment: {options.experiment}")
+    if options.experiments:
+        filters_applied.append(f"experiment: {', '.join(options.experiments)}")
     if options.model:
         filters_applied.append(f"model: {options.model} (include only)")
     if options.exclude_model:
@@ -73,8 +72,8 @@ def _describe_active_filters(options):
         filters_applied.append(f"format: {options.format_type}")
     if options.timestamp:
         filters_applied.append(f"timestamp: {options.timestamp}")
-    if options.temperature:
-        filters_applied.append(f"temperature: {options.temperature}")
+    if options.temperatures:
+        filters_applied.append(f"temperature: {', '.join(options.temperatures)}")
     return filters_applied
 
 
@@ -315,14 +314,14 @@ def _write_results_and_reports(state, quality_results, options):
 
 def _prompt_for_selection_request(request):
     """CLI-specific: prompt user for a SelectionRequest.
-    Returns list of selected items, or [] if user selects none."""
+    Returns the selected values, or [] if the user selects none (request.skip_label)."""
     click.echo(f"\n{request.title}:")
     if request.description:
         click.echo(f"  {request.description}")
     for idx, choice in enumerate(request.choices, 1):
         click.echo(f"  {idx:2d}. {choice}")
     if request.allow_none:
-        click.echo(f"   0. (none/skip)")
+        click.echo(f"   0. or Enter: {request.skip_label}")
 
     while True:
         selection = click.prompt("Enter number(s) separated by spaces", default='0').strip()
@@ -339,38 +338,44 @@ def _prompt_for_selection_request(request):
             click.echo(error_msg)
             continue
 
-        return extract_selection_from_indices(request.choices, indices)
+        return request.selected(indices)
 
 
 def _run_interactive_mode(target_dir):
     """Run interactive filter selection mode over the files in target_dir. Returns dict of selected filters."""
     click.echo("No filters specified. Starting interactive mode...\n")
-    experiments, models, temperatures = collect_available_values(target_dir)
-    requests = build_selection_requests(experiments, models, temperatures)
+    experiments, models, _temperatures = collect_available_values(target_dir)
+    requests = build_selection_requests(experiments, models, temperature_choices(target_dir))
 
     selected_filters = {}
     for request in requests:
         selected = _prompt_for_selection_request(request)
         if not selected:
             continue
-
         if "Experiment" in request.title:
-            selected_filters["experiment"] = selected[0] if len(selected) == 1 else None
-            if len(selected) > 1:
-                click.echo(f"Selected experiments: {', '.join(selected)}")
-                click.echo("(Note: summarize currently supports filtering by one experiment at a time)")
-
+            selected_filters["experiments"] = tuple(selected)
         elif "Exclude" in request.title:
             selected_filters["exclude_model"] = tuple(selected)
+        elif "Temperature" in request.title:
+            selected_filters["temperatures"] = tuple(selected)
 
     return selected_filters
+
+
+def _normalize_temperatures(_ctx, _param, values):
+    """--temperature values as filter values ("0.8", "default"); an error names a bad one."""
+    try:
+        return tuple(dict.fromkeys(normalize_temperature_filter(v) for v in values))
+    except ValueError:
+        raise click.BadParameter(f"{', '.join(values)}: give a number (0.8, or 08 as in filenames) "
+                                 f"or 'default' for model-default (txx) trials")
 
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
 @click.option('--filter', type=str, default=None,
               help='Filter files by string in filename (legacy, e.g., "experiment1")')
-@click.option('-e', '--experiment', type=str, default=None,
-              help='Filter by experiment name (e.g., "animals5")')
+@click.option('-e', '--experiment', 'experiments', type=str, multiple=True,
+              help='Include only this experiment (repeat for several, e.g. -e animals_100 -e animals_30)')
 @click.option('-x', '--exclude-model', type=str, multiple=True, default=None,
               help='Exclude models by pattern (supports wildcards: gpt*, *llama*, etc.)')
 @click.option('--model', type=str, default=None,
@@ -379,8 +384,9 @@ def _run_interactive_mode(target_dir):
               help='Filter by file format (e.g., "json", "txt", "md")')
 @click.option('--timestamp', type=str, default=None,
               help='Filter by timestamp (e.g., "202602061922")')
-@click.option('--temperature', type=float, default=None,
-              help='Filter by temperature (e.g., "1.0", "0.7")')
+@click.option('--temperature', 'temperatures', type=str, multiple=True, callback=_normalize_temperatures,
+              help='Include only this temperature (repeat for several): 0.8, 08 as in filenames, or "default" '
+                   'for trials where no temperature was sent (txx files)')
 @click.option('--max-item-length', type=int, default=25,
               help='Maximum allowed item length in characters (items longer are flagged)')
 @click.option('-a', '--analysis', is_flag=True, default=True,
@@ -394,18 +400,19 @@ def _run_interactive_mode(target_dir):
               help='Folder to read result files from (their call-log records come from MongoDB), and to write the summary files to: '
                    '<experiment>_<YYYYMMDDHHMMSS>_results.json (all_... for several experiments), _quality.json, '
                    '_unique_items.txt and _unique_source_items.txt')
-def main(filter, experiment, exclude_model, model, format_type, timestamp, temperature, max_item_length, analysis,
+def main(filter, experiments, exclude_model, model, format_type, timestamp, temperatures, max_item_length, analysis,
          no_prompt, verbose, target):
     """Summarize result files into a single JSON by type and parsed items."""
     # If no filters specified and not in --no-prompt mode, offer interactive selection
-    if not no_prompt and not any([filter, experiment, exclude_model, model, format_type, timestamp, temperature is not None]):
+    if not no_prompt and not any([filter, experiments, exclude_model, model, format_type, timestamp, temperatures]):
         interactive_filters = _run_interactive_mode(target)
-        experiment = interactive_filters.get("experiment", experiment)
+        experiments = interactive_filters.get("experiments", experiments)
         exclude_model = interactive_filters.get("exclude_model", exclude_model)
+        temperatures = interactive_filters.get("temperatures", temperatures)
 
     success = summarize_results(SummarizeFilters(
-        filename_filter=filter, model=model, format_type=format_type, experiment=experiment,
-        timestamp=timestamp, temperature=temperature, max_item_length=max_item_length,
+        filename_filter=filter, model=model, format_type=format_type, experiments=tuple(experiments),
+        timestamp=timestamp, temperatures=tuple(temperatures), max_item_length=max_item_length,
         analysis=analysis, exclude_model=exclude_model, verbose=verbose, target_dir=target,
     ))
     raise SystemExit(0 if success else 1)
