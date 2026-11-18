@@ -852,3 +852,7 @@ CLAUDE: AggregationState has defaults for every field (AggregationState() starts
 USER: At startup, does experiment.py show the result of the preview experiment, or of the runs started by the bot's checks? / 1. No (do not restore). 2. Yes (add --no-save-config).
 
 CLAUDE: Neither the preview nor the tests write .experiment_last_run.json; real runs do, so it showed Claude's libcheck check run (2026-11-14). Added --save-config/--no-save-config (default save): with --no-save-config neither the start save nor the completed mark is written. Test added (fails without the change); 160 tests pass; CodeScene 10. README; claude_errors.log entry; memory note.
+
+USER: Does summarize.py offer experiments that were only Claude's own checks? / Move all four. I thought there was already a --results-dir option for experiment.py or generate_report.py?
+
+CLAUDE: Yes: calllogcheck, localcheck, localcheck2, libcheck appeared in summarize.py's and set_report.py's experiment lists. Moved their 17 files from results/ and 10 run files (5 manifests + progress logs) from runs/ to .scratch/claude-checks/ (all untracked, so nothing changes in git); MongoDB records left. results/ now holds animals_100, animals_2611, animals_30, animals_big. No such option exists for experiment.py: the readers (summarize, generate_report, set_report, results_to_*) share -t/--target; experiment.py always writes to results/ and uses -t for temperature, so a writer option would be --target (long form).
