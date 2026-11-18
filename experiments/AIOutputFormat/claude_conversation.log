@@ -856,3 +856,7 @@ CLAUDE: Neither the preview nor the tests write .experiment_last_run.json; real 
 USER: Does summarize.py offer experiments that were only Claude's own checks? / Move all four. I thought there was already a --results-dir option for experiment.py or generate_report.py?
 
 CLAUDE: Yes: calllogcheck, localcheck, localcheck2, libcheck appeared in summarize.py's and set_report.py's experiment lists. Moved their 17 files from results/ and 10 run files (5 manifests + progress logs) from runs/ to .scratch/claude-checks/ (all untracked, so nothing changes in git); MongoDB records left. results/ now holds animals_100, animals_2611, animals_30, animals_big. No such option exists for experiment.py: the readers (summarize, generate_report, set_report, results_to_*) share -t/--target; experiment.py always writes to results/ and uses -t for temperature, so a writer option would be --target (long form).
+
+USER: Yes, add --target
+
+CLAUDE: experiment.py --target DIRECTORY (default results; created if missing; named on the console when not the default): output files, run logs, both resume checks and the manifest present-count use it; manifests stay in runs/. A non-default target is saved ("target") so run_manifest.manifest_status counts that folder. 3 tests (target folder + resume; default not saved; status counts the target, fails without the fix); 163 tests pass; CodeScene 10. README; claude_errors.log entry; memory note updated (check runs: --target .scratch/checks --no-save-config).

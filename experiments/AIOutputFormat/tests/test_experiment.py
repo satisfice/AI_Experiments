@@ -348,6 +348,24 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         self.assertGreater(len(list((self.tmp / "results").glob("*"))), outputs_before, "the run produced nothing")
         self.assertEqual(saved, last_run.read_text(encoding="utf-8"))
 
+    def test_target_folder(self):
+        """--target: outputs and run logs go to the given folder (created), results/ stays empty,
+        resume looks there, and the saved settings record the folder."""
+        first = self.run_cli(self.args(iterations=1, extra=("--target", "checks")))
+        self.assertTrue(first.startswith("exit=0"), first[:300])
+        self.assertIn("Output folder: checks", first)
+        written = sorted(p.name for p in (self.tmp / "checks").iterdir())
+        self.assertTrue(any(name.endswith(".log") for name in written), written)
+        self.assertGreater(len(written), 1, written)
+        self.assertEqual([], list((self.tmp / "results").iterdir()))
+        self.assertEqual("checks", json.loads((self.tmp / ".experiment_last_run.json").read_text(encoding="utf-8"))["target"])
+        second = self.run_cli(self.args(iterations=2, extra=("--yes", "--target", "checks")))
+        self.assertIn("incomplete experiment combination", second, "resume did not find the outputs in checks/")
+
+    def test_default_target_not_saved(self):
+        self.run_cli(self.args(iterations=1))
+        self.assertNotIn("target", json.loads((self.tmp / ".experiment_last_run.json").read_text(encoding="utf-8")))
+
     def test_calls_carry_trial_metadata(self):
         """Every model call is sent with call-log metadata naming its output file, run and
         attempt, so summarize.py can find a trial's calls; a retry keeps the output file."""
@@ -487,6 +505,12 @@ class ExperimentCharacterizationTest(unittest.TestCase):
         log_lines = (self.tmp / status["progress_log"]).read_text(encoding="utf-8").splitlines()
         self.assertIn("RUN INTERRUPTED 2/16 items done: SystemExit", log_lines[-1])
         self.assertEqual([g["done"] for g in status["series"]][0], [True, True])
+
+    def test_status_of_a_run_with_target_counts_its_folder(self):
+        """The last run's status counts the outputs in the folder that run wrote to (--target)."""
+        self.run_cli(self.args(models=(OLLAMA_MODEL,), iterations=1, extra=("--target", "checks")))
+        _, status = self.last_run_status()
+        self.assertEqual((status["total"], status["done"], status["missing"]), (8, 8, 0))
 
     def test_killed_run_detected_from_files(self):
         """A run killed outright leaves no closing line; status comes from the manifest and results/."""

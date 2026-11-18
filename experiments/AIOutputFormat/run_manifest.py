@@ -197,7 +197,7 @@ def manifest_status(last_run: dict, project_dir: Path = Path(".")) -> dict:
     """
     manifest_rel = last_run.get("manifest")
     manifest = load_manifest(project_dir / manifest_rel) if manifest_rel else None
-    results_dir = project_dir / RESULTS_DIR
+    results_dir = project_dir / last_run.get("target", RESULTS_DIR)   # the run's --target, if it had one
     items = manifest["items"] if manifest else build_items(last_run, results_dir=results_dir)
     series = _group_by_series(items, results_dir)
     done = sum(sum(group["done"]) for group in series)

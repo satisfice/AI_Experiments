@@ -66,7 +66,8 @@ class RunSettings:
 
     Missing values are filled in interactively by fill_missing_settings. Every field
     except restart, assume_yes, start_ollama and save_config is saved to
-    .experiment_last_run.json (unless save_config is False, when nothing is saved).
+    .experiment_last_run.json (unless save_config is False, when nothing is saved); target
+    only when it is not the default results/.
     """
     models: Tuple[str, ...]
     formats: List[str]
@@ -80,6 +81,7 @@ class RunSettings:
     assume_yes: bool = False
     start_ollama: bool = True
     save_config: bool = True           # False (--no-save-config): leave .experiment_last_run.json alone
+    target: Path = RESULTS_DIR         # folder output files and run logs go to, and resume looks in (--target)
 
 
 def temperature_tag(supports_temp: bool, temp_component: Optional[str]) -> str:
@@ -207,7 +209,7 @@ def run_config_dict(settings: RunSettings) -> dict:
     Key names ('model', 'format_type') are kept for compatibility with existing
     files and with experiment_server.py, which reads this file.
     """
-    return {
+    config = {
         "model": list(settings.models or []),
         "format_type": list(settings.formats or []),
         "prompts": list(settings.prompts or []),
@@ -217,6 +219,9 @@ def run_config_dict(settings: RunSettings) -> dict:
         "debug": settings.debug,
         "format_hardness": normalize_hardness(settings.format_hardness),
     }
+    if Path(settings.target) != RESULTS_DIR:   # saved only when not the default, so older files stay as they were
+        config["target"] = Path(settings.target).as_posix()
+    return config
 
 
 def save_run_config(settings: RunSettings, manifest: Optional[str] = None):

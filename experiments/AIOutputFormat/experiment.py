@@ -27,7 +27,7 @@ from model_checks import check_models_available
 from run_conditions import ModelInRun, condition_lines, record_model_conditions
 from providers import CallOptions, ModelNotFound, ModelResponse, generate, get_provider, reinitialize_ollama_model
 from utils import format_error
-from experiment_files import (OutputKey, RunSettings, find_completed_iterations, generate_filename,
+from experiment_files import (RESULTS_DIR, OutputKey, RunSettings, find_completed_iterations, generate_filename,
                               get_first_iteration_timestamp, hardness_code_for, hardness_for_code, iter_series,
                               load_run_config, normalize_hardness,
                               mark_run_completed, normalize_formats, run_config_dict, save_run_config,
@@ -62,6 +62,7 @@ class RunContext:
     format_instructions: Dict[Tuple[str, str], str] = field(default_factory=dict)  # cache: (format, hardness) -> instruction
     progress: Optional[ProgressLog] = None  # runs/<run id>.progress.log; None when not recording
     run_id: Optional[str] = None            # manifest run id; testRunId in the call log
+    target: Path = RESULTS_DIR              # folder for output files and run logs (--target)
 
 
 def get_model_help():
@@ -113,7 +114,7 @@ def resolve_resume_state(job: FormatJob, run: RunContext) -> Tuple[Dict[int, tup
     (or if nothing exists yet) a new timestamp is taken.
     """
     if run.resume_mode:
-        completed = find_completed_iterations(job.key, temp_filter=job.temp_tag)
+        completed = find_completed_iterations(job.key, temp_filter=job.temp_tag, results_dir=run.target)
         if completed:
             return completed, completed[min(completed.keys())][1]
     return {}, get_first_iteration_timestamp()
@@ -246,12 +247,13 @@ def run_attempts(call: TrialCall, result: Generation) -> None:
             return
 
 
-def save_output(filename: str, generation: Generation) -> Optional[Tuple[str, bool]]:
-    """Write one output file (the response text; everything else about the call is in the call log).
+def save_output(filename: str, generation: Generation, target: Path) -> Optional[Tuple[str, bool]]:
+    """Write one output file to the target folder (the response text; everything else about the
+    call is in the call log).
 
     Returns (filename, has_non_ascii), or None if the file already exists (never overwritten).
     """
-    output_path = Path("results") / filename
+    output_path = target / filename
     if output_path.exists():
         report(f"File already exists: {output_path}", logging.ERROR, err=True)
         return None
@@ -286,7 +288,7 @@ def run_iteration(prepared: PreparedJob, iteration: int) -> Generation:
     if generation.skip_reason or generation.failed:
         return generation  # nothing to save
     logger.debug(f"Generated output, length: {len(generation.output)} characters")
-    generation.saved_file = save_output(filename, generation)
+    generation.saved_file = save_output(filename, generation, prepared.run.target)
     return generation
 
 
@@ -423,7 +425,7 @@ def find_incomplete_combos(settings: RunSettings) -> List[tuple]:
     series, checked separately for each temperature this run will use."""
     incomplete = []
     for series in iter_series(run_config_dict(settings)):
-        completed = find_completed_iterations(series.key, temp_filter=series.temp_tag)
+        completed = find_completed_iterations(series.key, temp_filter=series.temp_tag, results_dir=settings.target)
         if completed and max(completed.keys()) < settings.iterations:
             incomplete.append((series.model, series.key.experiment, series.prompt_file, series.key.format_type,
                                series.temp_tag, max(completed.keys())))
@@ -476,7 +478,8 @@ def build_run_context(settings: RunSettings, resume_mode: bool, progress: Option
                     for hardness in settings.format_hardness for fmt in settings.formats}
     logger.info(f"Cached {len(instructions)} format instruction(s)")
     return RunContext(iterations=settings.iterations, resume_mode=resume_mode,
-                      format_instructions=instructions, progress=progress, run_id=run_id)
+                      format_instructions=instructions, progress=progress, run_id=run_id,
+                      target=settings.target)
 
 
 # ---------------------------------------------------------------------------
@@ -686,12 +689,12 @@ def experiment_log_lines(summary: ExperimentSummary, settings: RunSettings) -> L
 
 
 def write_experiment_log(summary: ExperimentSummary, settings: RunSettings) -> None:
-    """Write results/<timestamp>-<experiment>.log covering all of this experiment's combinations.
+    """Write <target>/<timestamp>-<experiment>.log covering all of this experiment's combinations.
 
     A resumed run reuses the original timestamp and so the same log name; its
     section is appended below the earlier one instead of overwriting it.
     """
-    log_path = Path("results") / f"{summary.timestamp}-{summary.exp}.log"
+    log_path = settings.target / f"{summary.timestamp}-{summary.exp}.log"
     appending = log_path.exists()
     header = (["", "", "Experiment Log (later run: resume or re-run)", "=" * 45, ""] if appending
               else ["Experiment Log", "==============", ""])
@@ -750,7 +753,7 @@ def print_final_summary(skipped_models: Dict[str, str]) -> None:
 def start_manifest(settings: RunSettings, resume_mode: bool, run_id: str) -> ProgressLog:
     """Write the run manifest, save the settings as an unfinished run, and open the progress log."""
     config = run_config_dict(settings)
-    items = build_items(config, resume_mode)
+    items = build_items(config, resume_mode, results_dir=settings.target)
     present = sum(1 for item in items if item["present_at_start"])
     manifest_path, log_path = write_manifest(run_id, config, items)
     if settings.save_config:   # --no-save-config: leave .experiment_last_run.json as it was
@@ -793,6 +796,13 @@ def run_batch(settings: RunSettings, resume_mode: bool) -> None:
         raise
     finish_manifest(progress, batch.skipped_models, settings.save_config)
     print_final_summary(batch.skipped_models)
+
+
+def prepare_target(target: Path) -> None:
+    """Create the output folder if needed, and name it on the console unless it is results/."""
+    if target != RESULTS_DIR:
+        click.echo(f"Output folder: {target.as_posix()}")
+    target.mkdir(parents=True, exist_ok=True)
 
 
 def use_utf8_output() -> None:
@@ -858,6 +868,11 @@ def stop_for_call_log(error: CallLogUnavailable) -> None:
 @click.option('--start-ollama/--no-start-ollama', 'start_ollama', default=True,
               help='If an Ollama model is selected and Ollama is not running, start "ollama serve" '
                    'in the background (default: start). It is left running afterwards.')
+@click.option('--target', type=click.Path(file_okay=False, path_type=Path), default=RESULTS_DIR,
+              show_default=True,
+              help='Folder to write output files and run logs to, and to look in when resuming. '
+                   'Created if missing. Use a scratch folder for test or check runs so they stay out of '
+                   'results/ (and out of the experiment list summarize.py offers).')
 @click.option('--save-config/--no-save-config', 'save_config', default=True,
               help="Save this run's settings to .experiment_last_run.json, which the next run offers "
                    'as its defaults and experiment_server.py shows (default: save). Use --no-save-config '
@@ -870,6 +885,7 @@ def main(**options):
     use_utf8_output()
     freeze_models_file()  # edits to models.json during the run do not change its settings
     settings = RunSettings(**options)
+    prepare_target(settings.target)
     validate_models_or_exit(settings.models)  # -m models, before any check calls them
     try:
         ensure_call_log(echo=click.echo)  # no model is called unless its calls can be recorded
