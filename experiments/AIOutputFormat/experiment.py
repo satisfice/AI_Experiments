@@ -42,7 +42,6 @@ logger = logging.getLogger("experiment")  # fixed name, shared by experiment_fil
 
 MAX_GENERATION_RETRIES = 3  # Number of retries after initial attempt on timeout
 
-
 @dataclass
 class FormatJob:
     """One unit of work for process_format: all iterations of one OutputKey at one temperature."""
