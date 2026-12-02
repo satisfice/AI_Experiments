@@ -1,35 +1,25 @@
 {
   "model": [
-    "sonnet55",
-    "opus55"
+    "haiku55",
+    "llama318b"
   ],
   "format_type": [
-    "txt",
-    "txt1",
-    "md",
-    "json",
-    "yml",
-    "csv",
-    "html"
+    "json"
   ],
   "prompts": [
-    "animals.prompt",
-    "animals_hard.prompt",
-    "animals_random.prompt",
-    "animals_random_hard.prompt"
+    "animals.prompt"
   ],
   "experiments": [
-    "animals_2611"
+    "libcheck"
   ],
-  "iterations": 20,
-  "temperatures": [
-    "01",
-    "08"
-  ],
+  "iterations": 1,
+  "temperatures": [],
   "debug": false,
-  "format_hardness": "soft",
-  "timestamp": "2026-11-08T13:14:40.434772",
+  "format_hardness": [
+    "soft"
+  ],
+  "timestamp": "2026-11-14T21:23:55.210079",
   "completed": true,
-  "manifest": "runs/20261108131440.manifest.json",
-  "finished": "2026-11-08T14:02:29.651814"
+  "manifest": "runs/20261114212355.manifest.json",
+  "finished": "2026-11-14T21:24:29.575845"
 }

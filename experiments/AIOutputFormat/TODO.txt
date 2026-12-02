@@ -126,3 +126,9 @@ REFACTORING COMPLETE: Quality issues are now cleanly separated from cleanup task
 ✓ Capitalize format inconsistency labels: "Inconsistent HTML Format", "Inconsistent Markdown Format", "Inconsistent JSON Format", "Inconsistent YAML Format"
 ✓ Omit generic "Inconsistent output format" when only JSON/YAML format is inconsistent
 ✓ Format-style quality issues track all affected trials: "HTML No Markup (Items 1-20)" or abbreviated ranges "Items 1-5, 10-12, 20"
+
+Big cleanup:Preserve the chain of evidence
+
+0) Record interaction with the bot.
+1) Preserve the chain of evidence at each step. This includes the raw response from the model, and the metadata in that response.
+2) Identify the cleanup that was needed for each trial.

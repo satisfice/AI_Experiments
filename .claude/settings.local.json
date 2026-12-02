@@ -1,17 +1,10 @@
 {
   "permissions": {
-    "blockReadsOutsideWorkingDirectories": true,
     "allow": [
       "Bash(ls:*)",
       "Bash(git add:*)",
       "Bash(git commit:*)",
-      "Bash(python summarize.py --no-prompt)",
-      "Bash(python:*)",
-      "Bash(grep \"llama318b-t08.*\\\\.md$\")",
-      "Bash(python3 -c \"import json; q=json.load\\(open\\(''results/quality.json''\\)\\); print\\([k for k in q.keys\\(\\)]\\)\")",
-      "Bash(python3:*)",
       "Bash(source venv/Scripts/activate)",
-      "Bash(pip install:*)",
       "Bash(xargs head:*)",
       "Bash(find results:*)",
       "mcp__plugin_codescene_codescene__select_project",
@@ -19,16 +12,15 @@
       "mcp__plugin_codescene_codescene__list_technical_debt_goals_for_project",
       "mcp__plugin_codescene_codescene__code_health_score",
       "mcp__plugin_codescene_codescene__code_health_review",
-      "Bash(../../.venv/Scripts/python generate_report.py)",
-      "Bash(venv/Scripts/python format_runner.py -v)",
       "mcp__plugin_codescene_codescene__list_technical_debt_hotspots_for_project_file",
-      "Bash(git reset *)",
-      "Bash(mkdir -p /tmp/baseline_before)",
-      "Bash(cp results/results.json results/quality.json results/unique_items.txt results/unique_source_items.txt /tmp/baseline_before/)",
       "Read(//tmp/**)",
-      "Bash(cp results/quality.json /tmp/run_a_quality.json)",
-      "Bash(cp results/unique_source_items.txt /tmp/run_a_unique_source.txt)",
-      "Bash(git push *)",
+      "Bash(cd *)",
+      "Bash(cmp *)",
+      "Bash(diff *)",
+      "Bash(sort *)",
+      "Bash(uniq *)",
+      "Bash(cut *)",
+      "Bash(git grep *)",
       "Bash(sed -n *)",
       "Bash(head *)",
       "Bash(tail *)",
@@ -40,6 +32,10 @@
       "Bash(git log *)",
       "Bash(git diff *)",
       "Bash(git show *)"
+    ],
+    "blockReadsOutsideWorkingDirectories": true,
+    "additionalDirectories": [
+      "C:\\Users\\Michael\\Documents\\dev\\logged_requests"
     ]
   }
 }
