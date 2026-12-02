@@ -1,0 +1,12 @@
+{
+    "soft":
+	{
+		"correctness": "prompts/soft_correctness.txt",
+		"relevance": "prompts/soft_relevance.txt"
+	},
+    "hard":
+	{
+		"correctness": "prompts/hard_correctness.txt",
+		"relevance": "prompts/hard_relevance.txt"
+	}
+}

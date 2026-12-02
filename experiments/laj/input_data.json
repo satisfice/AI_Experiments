@@ -1,0 +1,299 @@
+[
+  {
+    "text": "",
+    "answer_types": {
+      "simple": {
+        "correct_relevant": {
+          "questions": [
+            {
+              "factual": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            },
+            {
+              "interpretation": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            }
+          ]
+        },
+        "correct_irrelevant": {
+          "questions": [
+            {
+              "factual": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            },
+            {
+              "interpretation": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            }
+          ]
+        },
+        "incorrect_relevant": {
+          "questions": [
+            {
+              "factual": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            },
+            {
+              "interpretation": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            }
+          ]
+        },
+        "incorrect_irrelevant": {
+          "questions": [
+            {
+              "factual": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            },
+            {
+              "interpretation": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "complex": {
+        "correct_relevant": {
+          "questions": [
+            {
+              "factual": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            },
+            {
+              "interpretation": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            }
+          ]
+        },
+        "correct_irrelevant": {
+          "questions": [
+            {
+              "factual": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            },
+            {
+              "interpretation": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            }
+          ]
+        },
+        "incorrect_relevant": {
+          "questions": [
+            {
+              "factual": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            },
+            {
+              "interpretation": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            }
+          ]
+        },
+        "incorrect_irrelevant": {
+          "questions": [
+            {
+              "factual": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            },
+            {
+              "interpretation": [
+                {
+                  "beginning": "",
+                  "answer": ""
+                },
+                {
+                  "middle": "",
+                  "answer": ""
+                },
+                {
+                  "end": "",
+                  "answer": ""
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+]

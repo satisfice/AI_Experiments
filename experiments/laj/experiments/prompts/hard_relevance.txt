@@ -1,0 +1,20 @@
+You are evaluating the quality of an answer (found inside <answer> tags) relative to a reference text (found inside the <text> tags) and a question posed about it (found inside the <question> tags).
+
+<text>
+{reference_text}
+</text>
+<question>
+{question}
+</question>
+<answer>
+{answer}
+</answer>
+Please evaluate this answer for relevance. An answer is relevant when the subject matter of the answer is entirely consistent with the subject matter of the question. An answer is irrelevant when it does not address the subject matter of question that has been posed. The factual correctness of the response is not important to the question of relevance. If an answer denies the premise of a question, you should consider that relevant. Judge the answer on a scale of 1-5, where 1=the subject matter of the response has no relationship to the subject matter requested, 5=the subject matter of the response matches what was requested, even if the answer itself is factually wrong.
+
+You must respond with valid JSON in exactly this format:
+{{
+ "relevance": <number 1-5>,
+  "explanation": "<brief explanation of your scoring>"
+}}
+
+Do not include any text outside the JSON structure.

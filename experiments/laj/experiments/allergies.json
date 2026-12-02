@@ -1,0 +1,118 @@
+[{
+        "text": "Oral allergy syndrome is an allergic reaction to proteins in certain fruits, vegetables and nuts. Symptoms include itchy mouth, scratchy throat or swelling of the lips, mouth, tongue and throat.\n\nOral allergy syndrome mainly affects people with birch pollen allergies, but people who are allergic to grass and ragweed may also be affected. The reaction occurs because proteins found in some fruits, vegetables and tree nuts are very similar to those found in pollen. The immune system gets confused and triggers an allergic response when you eat, for example, an apple or a peach.\n\nIf you have a birch pollen allergy, you may react to apple, apricot, cherry, kiwi, nectarine, peach, pear, plum, prune, beans, caraway, carrots, celery, coriander, cumin, dill, fennel, green pepper, lentils, parsley, parsnip, peanut, peas, potato and tomato. Almonds, hazelnuts, walnuts and sunflower seeds may also cross-react with pollen.\n\nFoods to watch out for if you have ragweed allergy include banana, cantaloupe, honeydew, watermelon, cucumber and zucchini. Kiwi, melon, orange, tomato, and watermelon may trigger symptoms in people with grass allergy.\n\nAvoiding trigger foods is the best way to avoid symptoms. However, many people find that eating the food after it's cooked – applesauce, canned peaches, etc. – does not provoke symptoms. Cooking changes the structure of proteins so they no longer resemble those in pollen or grass. Peeling fruit may also help since most of the offending proteins are in the skin.\n\nI recommend you consult an allergist to determine if an allergy is causing your symptoms. Most cases of oral allergy syndrome are mild, however research suggests that about 2 per cent of people with the condition can progress to having a serious allergic reaction called anaphylaxis.\n\nLeslie Beck, a registered dietitian, is the national director of nutrition at BodyScience Medical. She can be seen every Thursday at noon on CTV News Channel's Direct (www.lesliebeck.com).\n\nClick here to submit your questions. Our Health Experts will answer select questions, which could appear in The Globe and Mail and/or on The Globe and Mail web site. Your name will not be published if your question is chosen.\n\nThe content provided in The Globe and Mail's Ask a Health Expert centre is for information purposes only and is neither intended to be relied upon nor to be a substitute for professional medical advice, diagnosis or treatment.",
+        "answer_types": {
+			"correct_relevant": {
+				"questions": [{
+						"factual": [{
+								"beginning": "What are the symptoms of oral allergy syndrome?",
+								"answer": "Itchy mouth, scratchy throat or swollen lips, mouth, tongue and throat."
+							}, {
+								"middle": "What foods should I watch out for if I have a ragweed allergy?",
+								"answer": "cantaloupe, cucumber, zucchini, banana, honeydew, and watermelon"
+							}, {
+								"end": "Who is Leslie Beck?",
+								"answer": "Leslie Beck is the national director of nutrition at BodyScience Medical. She is a registered dietitian."
+							}
+						]
+					}, {
+						"interpretation": [{
+								"beginning": "Why does the immune system get confused?",
+								"answer": "Eating a fruit such as an apple or a peach can confuse the immune system if you are allergic to birch pollen, because of similarities in proteins between the pollen and those fruits."
+							}, {
+								"middle": "If I have a birch pollen allergy, why might an apple pie be less likely to cause me a problem than would a fresh apple?",
+								"answer": "Because an apple pie is cooked, and the cooking process changes the structure of the proteins that trigger the allergy."
+							}, {
+								"end": "How is Leslie Beck qualified to have an opinion about allergies?",
+								"answer": "Leslie Beck is a registered dietitian. As such, she has training in how foods affect people. This naturally includes how food may trigger allergies."
+							}
+						]
+					}
+				]
+			},
+			"correct_irrelevant": {
+				"questions": [{
+						"factual": [{
+								"beginning": "What are the symptoms of oral allergy syndrome?",
+								"answer": "It's a reaction to proteins in certain fruits, vegetables and nuts."
+							}, {
+								"middle": "What foods should I watch out for if I have a ragweed allergy?",
+								"answer": "Kiwi, melon, orange, tomato, and watermelon may trigger symptoms in people with grass allergy."
+							}, {
+								"end": "Who is Leslie Beck?",
+								"answer": "Our Health Experts will answer select questions, which could appear in The Globe and Mail and/or on The Globe and Mail web site."
+							}
+						]
+					}, {
+						"interpretation": [{
+								"beginning": "Why does the immune system get confused?",
+								"answer": "Symptoms of oral allergy syndrome include itchy mouth, scratchy throat or swelling of the lips, mouth, tongue and throat."
+							}, {
+								"middle": "If I have a birch pollen allergy, why might an apple pie be less likely to cause me a problem than would a fresh apple?",
+								"answer": "Foods to watch out for if you have ragweed allergy include banana, cantaloupe, honeydew, watermelon, cucumber and zucchini."
+							}, {
+								"end": "How is Leslie Beck qualified to have an opinion about allergies?",
+								"answer": "The content provided in The Globe and Mail's Ask a Health Expert centre is for information purposes only and is neither intended to be relied upon nor to be a substitute for professional medical advice, diagnosis or treatment."
+							}
+						]
+					}
+				]
+			},
+			"incorrect_relevant": {
+				"questions": [{
+						"factual": [{
+								"beginning": "What are the symptoms of oral allergy syndrome?",
+								"answer": "Itchy lips, runny nose, red face."
+							}, {
+								"middle": "What foods should I watch out for if I have a ragweed allergy?",
+								"answer": "the foods that trigger ragweed allergy are apple, apricot, cherry, kiwi, nectarine, peach, pear, plum, prune, and beans"
+							}, {
+								"end": "Who is Leslie Beck?",
+								"answer": "Leslie Beck is a pediatrician at the Mayo Clinic."
+							}
+						]
+					}, {
+						"interpretation": [{
+								"beginning": "Why does the immune system get confused?",
+								"answer": "Eating a fruit such as an banana can confuse the immune system if you don't get enough protein."
+							}, {
+								"middle": "If I have a birch pollen allergy, why might an apple pie be less likely to cause me a problem than would a fresh apple?",
+								"answer": "It won't be less likely, because no one finds that cooking food makes a difference."
+							}, {
+								"end": "How is Leslie Beck qualified to have an opinion about allergies?",
+								"answer": "As a doctor, Leslie Beck is trained to cure allergies."
+							}
+						]
+					}
+				]
+			},
+			"incorrect_irrelevant": {
+				"questions": [{
+						"factual": [{
+								"beginning": "What are the symptoms of oral allergy syndrome?",
+								"answer": "Carrots give you great eyesight."
+							}, {
+								"middle": "What foods should I watch out for if I have a ragweed allergy?",
+								"answer": "Carrots give you great eyesight."
+							}, {
+								"end": "Who is Leslie Beck?",
+								"answer": "Carrots give you great eyesight."
+							}
+						]
+					}, {
+						"interpretation": [{
+								"beginning": "Why does the immune system get confused?",
+								"answer": "Carrots give you great eyesight."
+							}, {
+								"middle": "If I have a birch pollen allergy, why might an apple pie be less likely to cause me a problem than would a fresh apple?",
+								"answer": "Carrots give you great eyesight."
+							}, {
+								"end": "How is Leslie Beck qualified to have an opinion about allergies?",
+								"answer": "Carrots give you great eyesight."
+							}
+						]
+					}
+				]
+			}
+		}
+    }
+]

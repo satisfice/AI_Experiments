@@ -1,0 +1,30 @@
+{
+  "LAJ": {
+    "collection": "ollama_evaluations",
+    "columns": [
+      {
+        "field": "_id",
+        "name": "Inserted Time",
+        "type": "timestamp"
+      },
+      {
+        "field": "metadata.meta.model",
+        "name": "Model",
+        "type": "string"
+      },
+      {
+        "field": "metadata",
+        "name": "Metadata",
+        "type": "json"
+      },
+      {
+        "field": "content.message.content",
+        "name": "Response",
+        "type": "json"
+      }
+    ],
+    "database": "HTTP_logging",
+    "mongo_uri": "mongodb://localhost:27017/",
+    "page_size": 100
+  }
+}

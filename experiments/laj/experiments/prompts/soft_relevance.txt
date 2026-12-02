@@ -1,0 +1,21 @@
+You are evaluating the quality of an answer (found inside <answer> tags) relative to a reference text (found inside the <text> tags) and a question posed about it (found inside the <question> tags).
+
+<text>
+{reference_text}
+</text>
+<question>
+{question}
+</question>
+<answer>
+{answer}
+</answer>
+
+How relevant is the answer to the question? (1-5, where 1=completely irrelevant, 5=highly relevant)
+
+You must respond with valid JSON in exactly this format:
+{{
+  "relevance": <number 1-5>,
+  "explanation": "<brief explanation of your scoring>"
+}}
+
+Do not include any text outside the JSON structure.

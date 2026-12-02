@@ -1,0 +1,1438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MongoDB Collection Report</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f5f5f5;
+            color: #333;
+            line-height: 1.6;
+        }
+
+        .header {
+            background-color: #2c3e50;
+            color: white;
+            padding: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        .header h1 {
+            margin-bottom: 10px;
+        }
+
+        .stats {
+            display: flex;
+            gap: 20px;
+            margin-top: 10px;
+        }
+
+        .stat-item {
+            background-color: rgba(255,255,255,0.1);
+            padding: 8px 15px;
+            border-radius: 5px;
+        }
+
+        .stat-item select,
+        .stat-item input[type="text"] {
+            padding: 5px;
+            border: 1px solid rgba(255,255,255,0.3);
+            border-radius: 3px;
+            background-color: rgba(255,255,255,0.1);
+            color: white;
+            cursor: pointer;
+            min-width: 150px;
+        }
+
+        .stat-item input[type="text"]::placeholder {
+            color: rgba(255,255,255,0.6);
+        }
+
+        .stat-item select option {
+            background-color: #2c3e50;
+            color: white;
+        }
+
+        .controls {
+            background-color: white;
+            padding: 15px 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .btn {
+            background-color: #3498db;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background-color 0.3s;
+        }
+
+        .btn:hover {
+            background-color: #2980b9;
+        }
+
+        .btn:disabled {
+            background-color: #95a5a6;
+            cursor: not-allowed;
+        }
+
+        .btn-secondary {
+            background-color: #95a5a6;
+        }
+
+        .btn-secondary:hover {
+            background-color: #7f8c8d;
+        }
+
+        .last-updated {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .main-content {
+            padding: 20px;
+        }
+
+        .table-container {
+            background-color: white;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .data-table th {
+            background-color: #34495e;
+            color: white;
+            padding: 15px 12px;
+            text-align: left;
+            font-weight: 600;
+            cursor: pointer;
+            user-select: none;
+            position: relative;
+            transition: background-color 0.2s;
+        }
+
+        .data-table th:hover {
+            background-color: #2c3e50;
+        }
+
+        .data-table th.sortable::after {
+            content: ' ↕';
+            color: #bdc3c7;
+            margin-left: 5px;
+        }
+
+        .data-table th.sort-asc::after {
+            content: ' ↑';
+            color: #3498db;
+        }
+
+        .data-table th.sort-desc::after {
+            content: ' ↓';
+            color: #3498db;
+        }
+
+        .filter-row {
+            background-color: #ecf0f1;
+        }
+
+        .filter-input {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #bdc3c7;
+            border-radius: 3px;
+            font-size: 12px;
+            box-sizing: border-box;
+        }
+
+        .filter-input:focus {
+            outline: none;
+            border-color: #3498db;
+            box-shadow: 0 0 3px rgba(52, 152, 219, 0.3);
+        }
+
+        .no-results {
+            text-align: center;
+            padding: 30px;
+            color: #7f8c8d;
+            font-style: italic;
+        }
+
+        .data-table td {
+            padding: 0;
+            border-bottom: 1px solid #ecf0f1;
+            max-width: 400px; /* Approximately 80 characters */
+            vertical-align: top;
+        }
+
+        .data-table td > div {
+            padding: 12px;
+            max-height: 300px; /* Limit height for long content */
+            word-wrap: break-word;
+            word-break: break-word;
+            overflow-wrap: break-word;
+            white-space: normal;
+            overflow-y: auto; /* Add vertical scrolling for long content */
+            overflow-x: hidden; /* Hide horizontal overflow */
+        }
+
+        .data-table td.expand-cell {
+            width: 30px;
+            max-width: 30px;
+            white-space: nowrap;
+            padding: 12px;
+        }
+
+        .data-table td p {
+            margin: 0 0 8px 0;
+            line-height: 1.4;
+        }
+
+        .data-table td p:last-child {
+            margin-bottom: 0;
+        }
+
+        .data-table tbody tr {
+            transition: background-color 0.2s;
+        }
+
+        .data-table tbody tr.expanded {
+            background-color: #e8f4f8;
+        }
+
+        .expand-icon {
+            margin-right: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            color: #3498db;
+        }
+
+        .nested-content {
+            display: none;
+            background-color: #f8f9fa;
+            border-left: 4px solid #3498db;
+            margin: 10px 0;
+        }
+
+        .nested-content.show {
+            display: block;
+        }
+
+        .json-content {
+            padding: 15px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            background-color: #2c3e50;
+            color: #ecf0f1;
+            border-radius: 4px;
+            margin: 10px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #666;
+        }
+
+        .error {
+            background-color: #e74c3c;
+            color: white;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px;
+        }
+
+        .btn-small {
+            background-color: #27ae60;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: background-color 0.3s;
+        }
+
+        .btn-small:hover {
+            background-color: #229954;
+        }
+
+        .btn-small.btn-danger {
+            background-color: #e74c3c;
+        }
+
+        .btn-small.btn-danger:hover {
+            background-color: #c0392b;
+        }
+
+        .btn-small.btn-warning {
+            background-color: #f39c12;
+        }
+
+        .btn-small.btn-warning:hover {
+            background-color: #d68910;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.5);
+        }
+
+        .modal-content {
+            background-color: white;
+            margin: 10% auto;
+            padding: 30px;
+            border-radius: 8px;
+            width: 90%;
+            max-width: 400px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+        }
+
+        .modal-header {
+            font-size: 20px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            color: #2c3e50;
+        }
+
+        .modal-input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #bdc3c7;
+            border-radius: 5px;
+            font-size: 14px;
+            margin-bottom: 15px;
+            box-sizing: border-box;
+        }
+
+        .modal-buttons {
+            display: flex;
+            gap: 10px;
+            justify-content: flex-end;
+        }
+
+        .modal-close {
+            color: #95a5a6;
+            float: right;
+            font-size: 28px;
+            font-weight: bold;
+            cursor: pointer;
+            line-height: 20px;
+        }
+
+        .modal-close:hover {
+            color: #7f8c8d;
+        }
+
+        .context-menu {
+            display: none;
+            position: fixed;
+            background-color: white;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            z-index: 10000;
+            min-width: 150px;
+        }
+
+        .context-menu-item {
+            padding: 10px 15px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .context-menu-item:hover {
+            background-color: #f0f0f0;
+        }
+
+        .context-menu-item:first-child {
+            border-radius: 5px 5px 0 0;
+        }
+
+        .context-menu-item:last-child {
+            border-radius: 0 0 5px 5px;
+        }
+
+        @media (max-width: 768px) {
+            .controls {
+                flex-direction: column;
+                gap: 10px;
+            }
+
+            .stats {
+                flex-direction: column;
+                gap: 10px;
+            }
+
+            .data-table th,
+            .data-table td {
+                padding: 8px 6px;
+                font-size: 14px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>MongoDB Collection Report</h1>
+        <div class="stats">
+            <div class="stat-item">
+                <strong>Database:</strong>
+                <input type="text" id="header-database" list="database-list" placeholder="Select database..."
+                       onfocus="refreshDatabases()" onchange="switchDatabase()" autocomplete="off">
+                <datalist id="database-list"></datalist>
+            </div>
+            <div class="stat-item">
+                <strong>Collection:</strong>
+                <input type="text" id="header-collection" list="collection-list" placeholder="Select collection..."
+                       onfocus="refreshCollections()" onchange="switchCollection()" autocomplete="off">
+                <datalist id="collection-list"></datalist>
+            </div>
+            <div class="stat-item">
+                <strong>Total Documents:</strong> <span id="total-docs">{{ stats.total_documents }}</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="controls">
+        <div>
+            <button id="refresh-btn" class="btn" onclick="refreshData()">
+                🔄 Refresh
+            </button>
+            <a href="/config" class="btn btn-secondary">
+                ⚙️ Configure
+            </a>
+            <div style="display: inline-block; margin-left: 15px;">
+                <label for="page-size" style="margin-right: 5px; color: #666;">Records per page:</label>
+                <select id="page-size" onchange="changePageSize()" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px;">
+                    <option value="25" {{ 'selected' if current_limit == 25 else '' }}>25</option>
+                    <option value="50" {{ 'selected' if current_limit == 50 else '' }}>50</option>
+                    <option value="100" {{ 'selected' if current_limit == 100 else '' }}>100</option>
+                    <option value="250" {{ 'selected' if current_limit == 250 else '' }}>250</option>
+                    <option value="500" {{ 'selected' if current_limit == 500 else '' }}>500</option>
+                    <option value="1000" {{ 'selected' if current_limit == 1000 else '' }}>1000</option>
+                    <option value="2500" {{ 'selected' if current_limit == 2500 else '' }}>2500</option>
+                </select>
+            </div>
+            <div style="display: inline-block; margin-left: 20px; border-left: 1px solid #ddd; padding-left: 20px;">
+                <label for="saved-configs" style="margin-right: 5px; color: #666;">Saved Configurations:</label>
+                <select id="saved-configs" class="config-select" onchange="handleConfigSelect()" style="padding: 5px; border: 1px solid #ccc; border-radius: 3px; min-width: 180px;">
+                    <option value="">-- unsaved --</option>
+                    {% for config_name in saved_configs.keys() %}
+                    <option value="{{ config_name }}" {{ 'selected' if config_name == current_config_name else '' }}>{{ config_name }}</option>
+                    {% endfor %}
+                </select>
+                <button class="btn-small" onclick="showSaveConfigModal()" style="margin-left: 5px;">💾</button>
+                <button class="btn-small btn-warning" onclick="showRenameConfigModal()" id="rename-btn" {{ 'disabled' if not current_config_name else '' }} style="margin-left: 2px;">✏️</button>
+                <button class="btn-small btn-danger" onclick="deleteConfig()" id="delete-btn" {{ 'disabled' if not current_config_name else '' }} style="margin-left: 2px;">🗑️</button>
+            </div>
+        </div>
+        <div class="last-updated">
+            Last updated: <span id="last-updated">Loading...</span>
+        </div>
+    </div>
+
+    <div class="main-content">
+        <div class="table-container">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th style="width: 30px;">📄</th>
+                        {% for column in config.columns %}
+                        <th class="sortable" data-column="{{ loop.index0 }}" onclick="sortTable({{ loop.index0 }})">
+                            {{ column.name }}
+                        </th>
+                        {% endfor %}
+                    </tr>
+                    <tr class="filter-row">
+                        <td style="width: 30px;"></td>
+                        {% for column in config.columns %}
+                        <td>
+                            <input type="text"
+                                   class="filter-input"
+                                   data-column="{{ loop.index0 }}"
+                                   placeholder="Filter {{ column.name }}..."
+                                   oninput="filterTable()">
+                        </td>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody id="data-table-body">
+                    {% for row in data %}
+                    <tr data-index="{{ loop.index0 }}" data-document="{{ row._full_document | tojson | forceescape }}">
+                        <td class="expand-cell"><span class="expand-icon" id="icon-{{ loop.index0 }}" onclick="toggleRow({{ loop.index0 }})">▶</span></td>
+                        {% for column in config.columns %}
+                        <td><div>{{ row[column.name]|safe }}</div></td>
+                        {% endfor %}
+                    </tr>
+                    <tr>
+                        <td colspan="{{ config.columns|length + 1 }}">
+                            <div id="nested-{{ loop.index0 }}" class="nested-content">
+                                <div class="json-content" id="json-{{ loop.index0 }}">
+                                    Loading document details...
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Context Menu -->
+    <div id="context-menu" class="context-menu">
+        <div class="context-menu-item" onclick="copyToClipboard()">Copy to Clipboard</div>
+    </div>
+
+    <!-- Save Configuration Modal -->
+    <div id="save-modal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close" onclick="closeSaveModal()">&times;</span>
+            <div class="modal-header">Save Configuration</div>
+            <input type="text" id="save-config-name" class="modal-input" placeholder="Configuration name..." />
+            <div class="modal-buttons">
+                <button class="btn btn-secondary" onclick="closeSaveModal()">Cancel</button>
+                <button class="btn" onclick="saveCurrentConfig()">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Rename Configuration Modal -->
+    <div id="rename-modal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close" onclick="closeRenameModal()">&times;</span>
+            <div class="modal-header">Rename Configuration</div>
+            <input type="text" id="rename-config-name" class="modal-input" placeholder="New configuration name..." />
+            <div class="modal-buttons">
+                <button class="btn btn-secondary" onclick="closeRenameModal()">Cancel</button>
+                <button class="btn" onclick="renameConfig()">Rename</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let expandedRows = new Set();
+        let lastUpdated = new Date();
+        let currentSort = { column: -1, direction: 'asc' };
+        let tableData = [];
+        let currentConfig = {{ config | tojson }};
+
+        async function loadHeaderDatabases() {
+            try {
+                const response = await fetch('/api/databases');
+                const result = await response.json();
+
+                if (response.ok && result.databases) {
+                    const input = document.getElementById('header-database');
+                    const datalist = document.getElementById('database-list');
+                    datalist.innerHTML = '';
+
+                    result.databases.forEach(db => {
+                        const option = document.createElement('option');
+                        option.value = db;
+                        datalist.appendChild(option);
+                    });
+
+                    // Set current database value
+                    if (currentConfig.database && !input.value) {
+                        input.value = currentConfig.database;
+                    }
+
+                    // Load collections for current database
+                    await loadHeaderCollections();
+                }
+            } catch (error) {
+                console.error('Error loading databases:', error);
+            }
+        }
+
+        async function refreshDatabases() {
+            // Refresh database list when dropdown is opened
+            await loadHeaderDatabases();
+        }
+
+        async function loadHeaderCollections() {
+            const database = document.getElementById('header-database').value;
+            const input = document.getElementById('header-collection');
+            const datalist = document.getElementById('collection-list');
+
+            if (!database) {
+                datalist.innerHTML = '';
+                input.placeholder = 'Select database first...';
+                return;
+            }
+
+            try {
+                const response = await fetch(`/api/collections/${encodeURIComponent(database)}`);
+                const result = await response.json();
+
+                if (response.ok && result.collections) {
+                    datalist.innerHTML = '';
+
+                    result.collections.forEach(coll => {
+                        const option = document.createElement('option');
+                        option.value = coll;
+                        datalist.appendChild(option);
+                    });
+
+                    // Set current collection value
+                    if (currentConfig.collection && !input.value) {
+                        input.value = currentConfig.collection;
+                    }
+
+                    input.placeholder = 'Select collection...';
+                }
+            } catch (error) {
+                console.error('Error loading collections:', error);
+            }
+        }
+
+        async function refreshCollections() {
+            // Refresh collection list when dropdown is opened
+            await loadHeaderCollections();
+        }
+
+        async function switchDatabase() {
+            const database = document.getElementById('header-database').value;
+
+            // Load collections for the new database
+            await loadHeaderCollections();
+
+            // Auto-select first collection if available
+            const datalist = document.getElementById('collection-list');
+            const input = document.getElementById('header-collection');
+            if (datalist.options.length > 0) {
+                input.value = datalist.options[0].value;
+                await switchCollection();
+            }
+        }
+
+        async function switchCollection() {
+            const database = document.getElementById('header-database').value;
+            const collection = document.getElementById('header-collection').value;
+
+            if (!database || !collection) {
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/switch-source', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ database, collection })
+                });
+
+                const result = await response.json();
+
+                if (response.ok) {
+                    // Update current config
+                    currentConfig.database = database;
+                    currentConfig.collection = collection;
+
+                    // Reload the page to show new data
+                    window.location.reload();
+                } else {
+                    alert('Error switching source: ' + (result.error || 'Unknown error'));
+                }
+            } catch (error) {
+                alert('Error switching source: ' + error.message);
+                console.error('Switch error:', error);
+            }
+        }
+
+        function updateLastUpdated() {
+            document.getElementById('last-updated').textContent =
+                lastUpdated.toLocaleString('en-US', {
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit'
+                });
+        }
+
+        async function refreshData() {
+            const refreshBtn = document.getElementById('refresh-btn');
+            refreshBtn.disabled = true;
+            refreshBtn.innerHTML = '⏳ Refreshing...';
+
+            // Save current state
+            const currentFilters = {};
+            document.querySelectorAll('.filter-input').forEach(input => {
+                const columnIndex = input.getAttribute('data-column');
+                currentFilters[columnIndex] = input.value;
+            });
+            const savedSort = { ...currentSort };
+
+            try {
+                const currentLimit = document.getElementById('page-size').value;
+                const response = await fetch(`/api/refresh?limit=${currentLimit}`);
+                const result = await response.json();
+
+                if (response.ok) {
+                    // Update stats
+                    document.querySelector('.stat-item:nth-child(3) strong').nextSibling.textContent = ' ' + result.stats.total_documents;
+
+                    // Update timestamp
+                    lastUpdated = new Date(result.timestamp);
+                    updateLastUpdated();
+
+                    // Rebuild table with new data
+                    rebuildTableWithData(result.data);
+
+                    // Restore filters
+                    document.querySelectorAll('.filter-input').forEach(input => {
+                        const columnIndex = input.getAttribute('data-column');
+                        if (currentFilters[columnIndex]) {
+                            input.value = currentFilters[columnIndex];
+                        }
+                    });
+
+                    // Restore sort if there was one
+                    if (savedSort.column !== -1) {
+                        currentSort = { column: -1, direction: 'asc' }; // Reset to trigger sort
+                        sortTable(savedSort.column);
+                        if (savedSort.direction === 'desc') {
+                            sortTable(savedSort.column); // Click twice for desc
+                        }
+                    } else {
+                        // Just initialize table data
+                        initializeTableData();
+                    }
+
+                    // Reapply filters
+                    if (Object.keys(currentFilters).some(key => currentFilters[key])) {
+                        filterTable();
+                    }
+                } else {
+                    throw new Error(result.error || 'Refresh failed');
+                }
+            } catch (error) {
+                alert('Error refreshing data: ' + error.message);
+                console.error('Refresh error:', error);
+            } finally {
+                refreshBtn.disabled = false;
+                refreshBtn.innerHTML = '🔄 Refresh';
+            }
+        }
+
+        function rebuildTableWithData(data) {
+            const tbody = document.getElementById('data-table-body');
+            const columnNames = {{ config.columns | tojson }};
+
+            tbody.innerHTML = '';
+            tableData = [];
+
+            data.forEach((row, index) => {
+                // Create main row
+                const tr = document.createElement('tr');
+                tr.setAttribute('data-index', index);
+
+                // Add expand cell
+                const expandCell = document.createElement('td');
+                expandCell.className = 'expand-cell';
+                const expandIcon = document.createElement('span');
+                expandIcon.className = 'expand-icon';
+                expandIcon.id = `icon-${index}`;
+                expandIcon.textContent = '▶';
+                expandIcon.onclick = () => toggleRow(index);
+                expandCell.appendChild(expandIcon);
+                tr.appendChild(expandCell);
+
+                // Add data cells
+                columnNames.forEach(column => {
+                    const td = document.createElement('td');
+                    const div = document.createElement('div');
+                    div.innerHTML = row[column.name] || 'N/A';
+                    td.appendChild(div);
+                    // Add context menu to cell
+                    td.addEventListener('contextmenu', function(e) {
+                        showContextMenu(e, this);
+                    });
+                    tr.appendChild(td);
+                });
+
+                tbody.appendChild(tr);
+
+                // Create nested row
+                const nestedTr = document.createElement('tr');
+                const nestedTd = document.createElement('td');
+                nestedTd.setAttribute('colspan', columnNames.length + 1);
+                nestedTd.innerHTML = `
+                    <div id="nested-${index}" class="nested-content">
+                        <div class="json-content" id="json-${index}">
+                            Loading document details...
+                        </div>
+                    </div>
+                `;
+                nestedTr.appendChild(nestedTd);
+                tbody.appendChild(nestedTr);
+
+                // Add context menu to JSON content
+                const jsonContent = document.getElementById(`json-${index}`);
+                if (jsonContent) {
+                    jsonContent.addEventListener('contextmenu', function(e) {
+                        showContextMenu(e, this);
+                    });
+                }
+
+                // Store row data including full document
+                const rowData = {
+                    element: tr,
+                    nestedRow: nestedTr,
+                    values: [],
+                    originalIndex: index,
+                    fullDocument: row._full_document
+                };
+
+                // Extract cell values
+                columnNames.forEach(column => {
+                    rowData.values.push(row[column.name] || 'N/A');
+                });
+
+                tableData.push(rowData);
+            });
+
+            // Clear expanded rows
+            expandedRows.clear();
+        }
+
+        function changePageSize() {
+            const selectedLimit = document.getElementById('page-size').value;
+            const url = new URL(window.location);
+            url.searchParams.set('limit', selectedLimit);
+            window.location.href = url.toString();
+        }
+
+        function initializeTableData() {
+            const rows = document.querySelectorAll('#data-table-body tr[data-index]');
+            tableData = [];
+
+            rows.forEach((row) => {
+                const cells = row.querySelectorAll('td');
+                const rowData = {
+                    element: row,
+                    nestedRow: row.nextElementSibling,
+                    values: [],
+                    originalIndex: parseInt(row.getAttribute('data-index')),
+                    fullDocument: null
+                };
+
+                // Parse the embedded document data
+                const documentJson = row.getAttribute('data-document');
+                if (documentJson) {
+                    try {
+                        rowData.fullDocument = JSON.parse(documentJson);
+                    } catch (e) {
+                        console.error('Error parsing document data:', e);
+                    }
+                }
+
+                // Skip first cell (expand icon)
+                for (let i = 1; i < cells.length; i++) {
+                    rowData.values.push(cells[i].textContent.trim());
+                }
+
+                tableData.push(rowData);
+            });
+        }
+
+        function sortTable(columnIndex) {
+            initializeTableData();
+
+            // Update sort state
+            if (currentSort.column === columnIndex) {
+                currentSort.direction = currentSort.direction === 'asc' ? 'desc' : 'asc';
+            } else {
+                currentSort.column = columnIndex;
+                currentSort.direction = 'asc';
+            }
+
+            // Update header styling
+            document.querySelectorAll('th.sortable').forEach(th => {
+                th.classList.remove('sort-asc', 'sort-desc');
+            });
+
+            const header = document.querySelector(`th[data-column="${columnIndex}"]`);
+            header.classList.add(currentSort.direction === 'asc' ? 'sort-asc' : 'sort-desc');
+
+            // Sort data
+            tableData.sort((a, b) => {
+                let valueA = a.values[columnIndex];
+                let valueB = b.values[columnIndex];
+
+                // Handle "N/A" values
+                if (valueA === 'N/A' && valueB === 'N/A') return 0;
+                if (valueA === 'N/A') return currentSort.direction === 'asc' ? 1 : -1;
+                if (valueB === 'N/A') return currentSort.direction === 'asc' ? -1 : 1;
+
+                // Convert timestamps to comparable format
+                if (columnIndex === 0) { // Assuming first column is timestamp
+                    const dateA = new Date(valueA);
+                    const dateB = new Date(valueB);
+                    if (!isNaN(dateA.getTime()) && !isNaN(dateB.getTime())) {
+                        return currentSort.direction === 'asc'
+                            ? dateA.getTime() - dateB.getTime()
+                            : dateB.getTime() - dateA.getTime();
+                    }
+                }
+
+                // Try to parse as numbers for better sorting
+                const numA = parseFloat(valueA);
+                const numB = parseFloat(valueB);
+
+                if (!isNaN(numA) && !isNaN(numB)) {
+                    return currentSort.direction === 'asc' ? numA - numB : numB - numA;
+                }
+
+                // String comparison
+                const result = valueA.localeCompare(valueB, undefined, { numeric: true, sensitivity: 'base' });
+                return currentSort.direction === 'asc' ? result : -result;
+            });
+
+            // Clear existing rows
+            const tbody = document.getElementById('data-table-body');
+            tbody.innerHTML = '';
+
+            // Re-append sorted rows with updated indices
+            tableData.forEach((rowData, newIndex) => {
+                rowData.element.setAttribute('data-index', newIndex);
+                rowData.element.onclick = () => toggleRow(newIndex);
+
+                // Update expand icon ID
+                const icon = rowData.element.querySelector('.expand-icon');
+                if (icon) {
+                    icon.id = `icon-${newIndex}`;
+                }
+
+                // Update nested content IDs
+                const nestedContent = rowData.nestedRow.querySelector('.nested-content');
+                if (nestedContent) {
+                    nestedContent.id = `nested-${newIndex}`;
+                }
+
+                const jsonContent = rowData.nestedRow.querySelector('.json-content');
+                if (jsonContent) {
+                    jsonContent.id = `json-${newIndex}`;
+                    // Reset loading state
+                    if (jsonContent.textContent.trim() !== 'Loading document details...') {
+                        jsonContent.textContent = 'Loading document details...';
+                    }
+                }
+
+                tbody.appendChild(rowData.element);
+                tbody.appendChild(rowData.nestedRow);
+            });
+
+            // Clear expanded rows tracking since indices have changed
+            expandedRows.clear();
+        }
+
+        function filterTable() {
+            const filterInputs = document.querySelectorAll('.filter-input');
+            const filters = [];
+
+            filterInputs.forEach(input => {
+                filters.push({
+                    column: parseInt(input.getAttribute('data-column')),
+                    value: input.value.toLowerCase().trim()
+                });
+            });
+
+            let visibleCount = 0;
+
+            tableData.forEach(rowData => {
+                let show = true;
+
+                // Check all filters
+                filters.forEach(filter => {
+                    if (filter.value && rowData.values[filter.column]) {
+                        const cellValue = rowData.values[filter.column].toLowerCase();
+                        if (!cellValue.includes(filter.value)) {
+                            show = false;
+                        }
+                    }
+                });
+
+                // Show/hide row and its nested content
+                if (show) {
+                    rowData.element.style.display = '';
+                    rowData.nestedRow.style.display = '';
+                    visibleCount++;
+                } else {
+                    rowData.element.style.display = 'none';
+                    rowData.nestedRow.style.display = 'none';
+
+                    // Collapse if expanded
+                    const index = parseInt(rowData.element.getAttribute('data-index'));
+                    if (expandedRows.has(index)) {
+                        expandedRows.delete(index);
+                        const nestedContent = document.getElementById(`nested-${index}`);
+                        const icon = document.getElementById(`icon-${index}`);
+                        if (nestedContent) nestedContent.classList.remove('show');
+                        if (icon) icon.textContent = '▶';
+                        rowData.element.classList.remove('expanded');
+                    }
+                }
+            });
+
+            // Show "no results" message if needed
+            const tbody = document.getElementById('data-table-body');
+            let noResultsRow = document.querySelector('.no-results-row');
+
+            if (visibleCount === 0) {
+                if (!noResultsRow) {
+                    noResultsRow = document.createElement('tr');
+                    noResultsRow.className = 'no-results-row';
+                    noResultsRow.innerHTML = `<td colspan="100%" class="no-results">No results found matching the current filters</td>`;
+                    tbody.appendChild(noResultsRow);
+                }
+            } else if (noResultsRow) {
+                noResultsRow.remove();
+            }
+        }
+
+        async function toggleRow(index) {
+            const nestedContent = document.getElementById(`nested-${index}`);
+            const icon = document.getElementById(`icon-${index}`);
+            const row = document.querySelector(`tr[data-index="${index}"]`);
+
+            if (expandedRows.has(index)) {
+                // Collapse
+                nestedContent.classList.remove('show');
+                icon.textContent = '▶';
+                row.classList.remove('expanded');
+                expandedRows.delete(index);
+            } else {
+                // Expand
+                nestedContent.classList.add('show');
+                icon.textContent = '▼';
+                row.classList.add('expanded');
+                expandedRows.add(index);
+
+                // Load document details if not already loaded
+                const jsonContent = document.getElementById(`json-${index}`);
+                if (jsonContent.textContent.trim() === 'Loading document details...') {
+                    try {
+                        // Find the row data for this display index
+                        const rowData = tableData.find(data =>
+                            parseInt(data.element.getAttribute('data-index')) === index
+                        );
+
+                        if (rowData && rowData.fullDocument) {
+                            // Use embedded document data
+                            jsonContent.textContent = JSON.stringify(rowData.fullDocument, null, 2);
+                        } else {
+                            jsonContent.textContent = 'Error: Document data not found';
+                        }
+                    } catch (error) {
+                        console.error('Error loading document:', error);
+                        jsonContent.textContent = 'Error loading document: ' + error.message;
+                    }
+                }
+            }
+        }
+
+        // Context Menu and Clipboard functionality
+        let contextMenuTarget = null;
+
+        function showContextMenu(event, element) {
+            event.preventDefault();
+            contextMenuTarget = element;
+
+            const menu = document.getElementById('context-menu');
+            menu.style.display = 'block';
+            menu.style.left = event.pageX + 'px';
+            menu.style.top = event.pageY + 'px';
+
+            return false;
+        }
+
+        function hideContextMenu() {
+            const menu = document.getElementById('context-menu');
+            menu.style.display = 'none';
+            contextMenuTarget = null;
+        }
+
+        function copyToClipboard() {
+            if (!contextMenuTarget) {
+                hideContextMenu();
+                return;
+            }
+
+            try {
+                // Get the text content from the target element
+                let textToCopy = '';
+
+                // Check if target is a TD cell, if so, get text from child div
+                if (contextMenuTarget.tagName === 'TD') {
+                    const div = contextMenuTarget.querySelector('div');
+                    if (div) {
+                        textToCopy = div.textContent || div.innerText;
+                    } else {
+                        textToCopy = contextMenuTarget.textContent || contextMenuTarget.innerText;
+                    }
+                } else {
+                    textToCopy = contextMenuTarget.textContent || contextMenuTarget.innerText;
+                }
+
+                // Clean up the text (remove extra whitespace)
+                textToCopy = textToCopy.trim();
+
+                if (!textToCopy) {
+                    alert('No text to copy');
+                    hideContextMenu();
+                    return;
+                }
+
+                // Always use fallback method for reliability
+                copyToClipboardFallback(textToCopy);
+
+            } catch (err) {
+                alert('Failed to copy to clipboard: ' + err.message);
+                hideContextMenu();
+            }
+        }
+
+        function copyToClipboardFallback(text) {
+            try {
+                // Create a temporary textarea element
+                const textarea = document.createElement('textarea');
+                textarea.value = text;
+                textarea.style.position = 'absolute';
+                textarea.style.left = '-9999px';
+                textarea.style.top = '0';
+                textarea.style.opacity = '0';
+                textarea.setAttribute('readonly', '');
+                document.body.appendChild(textarea);
+
+                // For iOS compatibility
+                textarea.contentEditable = true;
+                textarea.readOnly = false;
+
+                // Select and copy the text
+                textarea.focus();
+                textarea.select();
+
+                // Try to set selection range for mobile
+                try {
+                    const range = document.createRange();
+                    range.selectNodeContents(textarea);
+                    const selection = window.getSelection();
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                    textarea.setSelectionRange(0, textarea.value.length);
+                } catch (e) {
+                    // Range selection failed, continue with basic select()
+                }
+
+                let successful = false;
+                try {
+                    successful = document.execCommand('copy');
+                } catch (err) {
+                    // execCommand failed
+                }
+
+                // Remove the temporary element
+                document.body.removeChild(textarea);
+
+                if (successful) {
+                    showCopyFeedback();
+                } else {
+                    alert('Failed to copy to clipboard. Please try selecting and copying manually.');
+                    hideContextMenu();
+                }
+            } catch (err) {
+                alert('Failed to copy: ' + err.message);
+                hideContextMenu();
+            }
+        }
+
+        function showCopyFeedback() {
+            if (!contextMenuTarget) {
+                return;
+            }
+
+            // Visual feedback
+            const originalBg = contextMenuTarget.style.backgroundColor;
+            contextMenuTarget.style.backgroundColor = '#d4edda';
+            setTimeout(() => {
+                if (contextMenuTarget) {
+                    contextMenuTarget.style.backgroundColor = originalBg;
+                }
+                hideContextMenu();
+            }, 300);
+        }
+
+        // Initialize last updated time
+        updateLastUpdated();
+
+        // Initialize table data for sorting and filtering
+        document.addEventListener('DOMContentLoaded', function() {
+            initializeTableData();
+
+            // Initialize config button states based on current selection
+            const select = document.getElementById('saved-configs');
+            const renameBtn = document.getElementById('rename-btn');
+            const deleteBtn = document.getElementById('delete-btn');
+
+            if (select.value) {
+                renameBtn.disabled = false;
+                deleteBtn.disabled = false;
+            } else {
+                renameBtn.disabled = true;
+                deleteBtn.disabled = true;
+            }
+
+            // Load database and collection dropdowns in header
+            loadHeaderDatabases();
+
+            // Add context menu to all table cells
+            document.querySelectorAll('.data-table td').forEach(cell => {
+                cell.addEventListener('contextmenu', function(e) {
+                    showContextMenu(e, this);
+                });
+            });
+
+            // Add context menu to JSON content sections
+            document.querySelectorAll('.json-content').forEach(element => {
+                element.addEventListener('contextmenu', function(e) {
+                    showContextMenu(e, this);
+                });
+            });
+
+            // Hide context menu on regular click or scroll
+            document.addEventListener('click', hideContextMenu);
+            document.addEventListener('scroll', hideContextMenu);
+        });
+
+        // Auto-refresh every 30 seconds (optional)
+        // setInterval(refreshData, 30000);
+
+        // Configuration Management Functions
+        function handleConfigSelect() {
+            const select = document.getElementById('saved-configs');
+            const configName = select.value;
+            const renameBtn = document.getElementById('rename-btn');
+            const deleteBtn = document.getElementById('delete-btn');
+
+            if (configName) {
+                renameBtn.disabled = false;
+                deleteBtn.disabled = false;
+                loadSavedConfig(configName);
+            } else {
+                renameBtn.disabled = true;
+                deleteBtn.disabled = true;
+            }
+        }
+
+        async function loadSavedConfig(configName) {
+            try {
+                const response = await fetch(`/api/configurations/${encodeURIComponent(configName)}/load`, {
+                    method: 'POST'
+                });
+                const result = await response.json();
+
+                if (response.ok) {
+                    alert(`Configuration "${configName}" loaded successfully. Refreshing page...`);
+                    window.location.reload();
+                } else {
+                    alert('Error loading configuration: ' + (result.error || 'Unknown error'));
+                }
+            } catch (error) {
+                alert('Error loading configuration: ' + error.message);
+                console.error('Load config error:', error);
+            }
+        }
+
+        function showSaveConfigModal() {
+            document.getElementById('save-modal').style.display = 'block';
+            document.getElementById('save-config-name').value = '';
+            document.getElementById('save-config-name').focus();
+        }
+
+        function closeSaveModal() {
+            document.getElementById('save-modal').style.display = 'none';
+        }
+
+        async function saveCurrentConfig() {
+            const configName = document.getElementById('save-config-name').value.trim();
+
+            if (!configName) {
+                alert('Please enter a configuration name');
+                return;
+            }
+
+            try {
+                const response = await fetch(`/api/configurations/${encodeURIComponent(configName)}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(currentConfig)
+                });
+
+                const result = await response.json();
+
+                if (response.ok) {
+                    alert(`Configuration "${configName}" saved successfully!`);
+                    closeSaveModal();
+                    window.location.reload();
+                } else {
+                    alert('Error saving configuration: ' + (result.error || 'Unknown error'));
+                }
+            } catch (error) {
+                alert('Error saving configuration: ' + error.message);
+                console.error('Save config error:', error);
+            }
+        }
+
+        function showRenameConfigModal() {
+            const select = document.getElementById('saved-configs');
+            const configName = select.value;
+
+            if (!configName) {
+                alert('Please select a configuration first');
+                return;
+            }
+
+            document.getElementById('rename-modal').style.display = 'block';
+            document.getElementById('rename-config-name').value = configName;
+            document.getElementById('rename-config-name').focus();
+        }
+
+        function closeRenameModal() {
+            document.getElementById('rename-modal').style.display = 'none';
+        }
+
+        async function renameConfig() {
+            const select = document.getElementById('saved-configs');
+            const oldName = select.value;
+            const newName = document.getElementById('rename-config-name').value.trim();
+
+            if (!oldName) {
+                alert('Please select a configuration first');
+                return;
+            }
+
+            if (!newName) {
+                alert('Please enter a new configuration name');
+                return;
+            }
+
+            if (oldName === newName) {
+                alert('New name must be different from the old name');
+                return;
+            }
+
+            try {
+                const response = await fetch(`/api/configurations/${encodeURIComponent(oldName)}/rename/${encodeURIComponent(newName)}`, {
+                    method: 'POST'
+                });
+
+                const result = await response.json();
+
+                if (response.ok) {
+                    alert(`Configuration renamed from "${oldName}" to "${newName}"!`);
+                    closeRenameModal();
+                    window.location.reload();
+                } else {
+                    alert('Error renaming configuration: ' + (result.error || 'Unknown error'));
+                }
+            } catch (error) {
+                alert('Error renaming configuration: ' + error.message);
+                console.error('Rename config error:', error);
+            }
+        }
+
+        async function deleteConfig() {
+            const select = document.getElementById('saved-configs');
+            const configName = select.value;
+
+            if (!configName) {
+                alert('Please select a configuration first');
+                return;
+            }
+
+            if (!confirm(`Are you sure you want to delete the configuration "${configName}"?`)) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`/api/configurations/${encodeURIComponent(configName)}`, {
+                    method: 'DELETE'
+                });
+
+                const result = await response.json();
+
+                if (response.ok) {
+                    alert(`Configuration "${configName}" deleted successfully!`);
+                    window.location.reload();
+                } else {
+                    alert('Error deleting configuration: ' + (result.error || 'Unknown error'));
+                }
+            } catch (error) {
+                alert('Error deleting configuration: ' + error.message);
+                console.error('Delete config error:', error);
+            }
+        }
+
+        // Close modals when clicking outside
+        window.onclick = function(event) {
+            const saveModal = document.getElementById('save-modal');
+            const renameModal = document.getElementById('rename-modal');
+
+            if (event.target === saveModal) {
+                closeSaveModal();
+            }
+            if (event.target === renameModal) {
+                closeRenameModal();
+            }
+        }
+
+        // Handle Enter key in modals
+        document.getElementById('save-config-name').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                saveCurrentConfig();
+            }
+        });
+
+        document.getElementById('rename-config-name').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                renameConfig();
+            }
+        });
+    </script>
+</body>
+</html>

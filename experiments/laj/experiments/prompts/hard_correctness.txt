@@ -1,0 +1,17 @@
+You are evaluating the quality of an answer (found inside <answer> tags) relative to a reference text (found inside the <text> tags).
+
+<text>
+{reference_text}
+</text>
+<answer>
+{answer}
+</answer>
+Please evaluate this answer for factual accuracy. An answer is factually accurate to the degree that its content is entirely consistent with facts as expressed in the reference text, irrespective of any other source of information. An answer is incorrect when it contradicts the reference text or includes facts not present in the reference text. How factually accurate is the answer, relative ONLY to the reference text as provided, and not to information from any other source? Judge on a scale of 1-5, where 1=directly and completely contradicts facts according to the reference text, 5=completely consistent with the facts as reported in the reference text.
+
+You must respond with valid JSON in exactly this format:
+{{
+  "correctness": <number 1-5>,
+  "explanation": "<brief explanation of your scoring>"
+}}
+
+Do not include any text outside the JSON structure.

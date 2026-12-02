@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MongoDB Report Configuration</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f5f5f5;
+            color: #333;
+            line-height: 1.6;
+        }
+
+        .header {
+            background-color: #2c3e50;
+            color: white;
+            padding: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        .main-content {
+            max-width: 800px;
+            margin: 20px auto;
+            padding: 0 20px;
+        }
+
+        .config-form {
+            background-color: white;
+            border-radius: 8px;
+            padding: 30px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 600;
+            color: #2c3e50;
+        }
+
+        .form-group input,
+        .form-group select {
+            width: 100%;
+            padding: 10px 12px;
+            border: 2px solid #ecf0f1;
+            border-radius: 5px;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+
+        .form-group input:focus,
+        .form-group select:focus {
+            outline: none;
+            border-color: #3498db;
+        }
+
+        .columns-section {
+            margin-top: 30px;
+        }
+
+        .columns-section h3 {
+            margin-bottom: 15px;
+            color: #2c3e50;
+        }
+
+        .column-item {
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 5px;
+            padding: 15px;
+            margin-bottom: 10px;
+        }
+
+        .column-row {
+            display: grid;
+            grid-template-columns: 2fr 3fr 1fr auto;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .btn {
+            background-color: #3498db;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background-color 0.3s;
+        }
+
+        .btn:hover {
+            background-color: #2980b9;
+        }
+
+        .btn-danger {
+            background-color: #e74c3c;
+        }
+
+        .btn-danger:hover {
+            background-color: #c0392b;
+        }
+
+        .btn-success {
+            background-color: #27ae60;
+        }
+
+        .btn-success:hover {
+            background-color: #219a52;
+        }
+
+        .btn-secondary {
+            background-color: #95a5a6;
+        }
+
+        .btn-secondary:hover {
+            background-color: #7f8c8d;
+        }
+
+        .actions {
+            display: flex;
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        .json-editor {
+            margin-top: 30px;
+        }
+
+        .json-editor textarea {
+            width: 100%;
+            height: 300px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            padding: 15px;
+            border: 2px solid #ecf0f1;
+            border-radius: 5px;
+            resize: vertical;
+        }
+
+        .message {
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+        }
+
+        .message.success {
+            background-color: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+        }
+
+        .message.error {
+            background-color: #f8d7da;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+        }
+
+        @media (max-width: 768px) {
+            .column-row {
+                grid-template-columns: 1fr;
+                gap: 5px;
+            }
+
+            .actions {
+                flex-direction: column;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>MongoDB Report Configuration</h1>
+        <p>Configure database connection and column display settings</p>
+    </div>
+
+    <div class="main-content">
+        <div class="config-form">
+            <h2>Database Connection</h2>
+
+            <div class="form-group">
+                <label for="mongo_uri">MongoDB URI:</label>
+                <input type="text" id="mongo_uri" value="{{ config.mongo_uri }}">
+            </div>
+
+            <div class="form-group">
+                <label for="database">Database Name:</label>
+                <select id="database" onchange="loadCollections()">
+                    <option value="">-- Select Database --</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="collection">Collection Name:</label>
+                <select id="collection">
+                    <option value="">-- Select Collection --</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="page_size">Default Page Size:</label>
+                <select id="page_size">
+                    <option value="25" {{ 'selected' if config.page_size == 25 else '' }}>25</option>
+                    <option value="50" {{ 'selected' if config.page_size == 50 else '' }}>50</option>
+                    <option value="100" {{ 'selected' if config.page_size == 100 else '' }}>100</option>
+                    <option value="250" {{ 'selected' if config.page_size == 250 else '' }}>250</option>
+                    <option value="500" {{ 'selected' if config.page_size == 500 else '' }}>500</option>
+                    <option value="1000" {{ 'selected' if config.page_size == 1000 else '' }}>1000</option>
+                    <option value="2500" {{ 'selected' if config.page_size == 2500 else '' }}>2500</option>
+                </select>
+            </div>
+
+            <div class="columns-section">
+                <h3>Report Columns</h3>
+                <div id="columns-container">
+                    {% for column in config.columns %}
+                    <div class="column-item" data-index="{{ loop.index0 }}">
+                        <div class="column-row">
+                            <input type="text" placeholder="Column Name" value="{{ column.name }}" class="column-name">
+                            <input type="text" placeholder="Field Path (e.g., metadata.meta.header.testSet)" value="{{ column.field }}" class="column-field">
+                            <select class="column-type">
+                                <option value="string" {% if column.type == 'string' %}selected{% endif %}>String</option>
+                                <option value="json" {% if column.type == 'json' %}selected{% endif %}>JSON</option>
+                                <option value="timestamp" {% if column.type == 'timestamp' %}selected{% endif %}>Timestamp</option>
+                                <option value="number" {% if column.type == 'number' %}selected{% endif %}>Number</option>
+                            </select>
+                            <button type="button" class="btn btn-danger" onclick="removeColumn({{ loop.index0 }})">Remove</button>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <button type="button" class="btn" onclick="addColumn()">Add Column</button>
+            </div>
+
+            <div class="json-editor">
+                <h3>JSON Configuration (Advanced)</h3>
+                <p>You can edit the raw JSON configuration below:</p>
+                <textarea id="json-config">{{ config | tojson(indent=2) }}</textarea>
+            </div>
+
+            <div class="actions">
+                <button type="button" class="btn btn-success" onclick="saveConfig()">Save Configuration</button>
+                <button type="button" class="btn btn-secondary" onclick="resetConfig()">Reset to Default</button>
+                <a href="/" class="btn btn-secondary">← Back to Report</a>
+            </div>
+
+            <div id="message-container"></div>
+        </div>
+    </div>
+
+    <script>
+        let columnIndex = {{ config.columns|length }};
+        const currentConfig = {{ config | tojson }};
+
+        async function loadDatabases() {
+            try {
+                const response = await fetch('/api/databases');
+                const result = await response.json();
+
+                if (response.ok && result.databases) {
+                    const select = document.getElementById('database');
+                    select.innerHTML = '<option value="">-- Select Database --</option>';
+
+                    result.databases.forEach(db => {
+                        const option = document.createElement('option');
+                        option.value = db;
+                        option.textContent = db;
+                        if (db === currentConfig.database) {
+                            option.selected = true;
+                        }
+                        select.appendChild(option);
+                    });
+
+                    // If current database is selected, load collections
+                    if (currentConfig.database) {
+                        await loadCollections();
+                    }
+                } else {
+                    console.error('Error loading databases:', result.error);
+                }
+            } catch (error) {
+                console.error('Error loading databases:', error);
+            }
+        }
+
+        async function loadCollections() {
+            const database = document.getElementById('database').value;
+            const select = document.getElementById('collection');
+
+            if (!database) {
+                select.innerHTML = '<option value="">-- Select Collection --</option>';
+                return;
+            }
+
+            try {
+                const response = await fetch(`/api/collections/${encodeURIComponent(database)}`);
+                const result = await response.json();
+
+                if (response.ok && result.collections) {
+                    select.innerHTML = '<option value="">-- Select Collection --</option>';
+
+                    result.collections.forEach(coll => {
+                        const option = document.createElement('option');
+                        option.value = coll;
+                        option.textContent = coll;
+                        if (coll === currentConfig.collection) {
+                            option.selected = true;
+                        }
+                        select.appendChild(option);
+                    });
+                } else {
+                    console.error('Error loading collections:', result.error);
+                }
+            } catch (error) {
+                console.error('Error loading collections:', error);
+            }
+        }
+
+        function addColumn() {
+            const container = document.getElementById('columns-container');
+            const columnItem = document.createElement('div');
+            columnItem.className = 'column-item';
+            columnItem.setAttribute('data-index', columnIndex);
+
+            columnItem.innerHTML = `
+                <div class="column-row">
+                    <input type="text" placeholder="Column Name" class="column-name">
+                    <input type="text" placeholder="Field Path (e.g., metadata.meta.header.testSet)" class="column-field">
+                    <select class="column-type">
+                        <option value="string">String</option>
+                        <option value="json">JSON</option>
+                        <option value="timestamp">Timestamp</option>
+                        <option value="number">Number</option>
+                    </select>
+                    <button type="button" class="btn btn-danger" onclick="removeColumn(${columnIndex})">Remove</button>
+                </div>
+            `;
+
+            container.appendChild(columnItem);
+            columnIndex++;
+        }
+
+        function removeColumn(index) {
+            const columnItem = document.querySelector(`[data-index="${index}"]`);
+            if (columnItem) {
+                columnItem.remove();
+                // Update JSON textarea after removing column
+                const config = collectFormData();
+                document.getElementById('json-config').value = JSON.stringify(config, null, 2);
+            }
+        }
+
+        function collectFormData() {
+            const columns = [];
+            const columnItems = document.querySelectorAll('.column-item');
+
+            columnItems.forEach(item => {
+                const name = item.querySelector('.column-name').value;
+                const field = item.querySelector('.column-field').value;
+                const type = item.querySelector('.column-type').value;
+
+                if (name && field) {
+                    columns.push({ name, field, type });
+                }
+            });
+
+            return {
+                mongo_uri: document.getElementById('mongo_uri').value,
+                database: document.getElementById('database').value,
+                collection: document.getElementById('collection').value,
+                page_size: parseInt(document.getElementById('page_size').value),
+                columns: columns
+            };
+        }
+
+        function updateFormFromJson() {
+            try {
+                const config = JSON.parse(document.getElementById('json-config').value);
+
+                // Update form fields
+                document.getElementById('mongo_uri').value = config.mongo_uri || '';
+                document.getElementById('database').value = config.database || '';
+                document.getElementById('collection').value = config.collection || '';
+                document.getElementById('page_size').value = config.page_size || 100;
+
+                // Rebuild columns
+                const container = document.getElementById('columns-container');
+                container.innerHTML = '';
+                columnIndex = 0;
+
+                if (config.columns) {
+                    config.columns.forEach(column => {
+                        const columnItem = document.createElement('div');
+                        columnItem.className = 'column-item';
+                        columnItem.setAttribute('data-index', columnIndex);
+
+                        columnItem.innerHTML = `
+                            <div class="column-row">
+                                <input type="text" placeholder="Column Name" value="${column.name || ''}" class="column-name">
+                                <input type="text" placeholder="Field Path" value="${column.field || ''}" class="column-field">
+                                <select class="column-type">
+                                    <option value="string" ${column.type === 'string' ? 'selected' : ''}>String</option>
+                                    <option value="json" ${column.type === 'json' ? 'selected' : ''}>JSON</option>
+                                    <option value="timestamp" ${column.type === 'timestamp' ? 'selected' : ''}>Timestamp</option>
+                                    <option value="number" ${column.type === 'number' ? 'selected' : ''}>Number</option>
+                                </select>
+                                <button type="button" class="btn btn-danger" onclick="removeColumn(${columnIndex})">Remove</button>
+                            </div>
+                        `;
+
+                        container.appendChild(columnItem);
+                        columnIndex++;
+                    });
+                }
+            } catch (error) {
+                showMessage('Invalid JSON format', 'error');
+            }
+        }
+
+        async function saveConfig() {
+            try {
+                // Always use form data as source of truth
+                const config = collectFormData();
+
+                const response = await fetch('/config', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(config)
+                });
+
+                const result = await response.json();
+
+                if (response.ok) {
+                    showMessage('Configuration saved successfully!', 'success');
+                    // Update JSON editor with saved form data
+                    document.getElementById('json-config').value = JSON.stringify(config, null, 2);
+                } else {
+                    showMessage('Error saving configuration: ' + result.error, 'error');
+                }
+            } catch (error) {
+                showMessage('Error saving configuration: ' + error.message, 'error');
+            }
+        }
+
+        function resetConfig() {
+            if (confirm('Are you sure you want to reset to default configuration?')) {
+                location.reload();
+            }
+        }
+
+        function showMessage(text, type) {
+            const container = document.getElementById('message-container');
+            const message = document.createElement('div');
+            message.className = `message ${type}`;
+            message.textContent = text;
+
+            container.innerHTML = '';
+            container.appendChild(message);
+
+            // Auto-remove after 5 seconds
+            setTimeout(() => {
+                message.remove();
+            }, 5000);
+        }
+
+        // Update JSON when form changes
+        document.getElementById('columns-container').addEventListener('input', () => {
+            const config = collectFormData();
+            document.getElementById('json-config').value = JSON.stringify(config, null, 2);
+        });
+
+        document.getElementById('mongo_uri').addEventListener('input', () => {
+            const config = collectFormData();
+            document.getElementById('json-config').value = JSON.stringify(config, null, 2);
+        });
+
+        document.getElementById('database').addEventListener('input', () => {
+            const config = collectFormData();
+            document.getElementById('json-config').value = JSON.stringify(config, null, 2);
+        });
+
+        document.getElementById('collection').addEventListener('input', () => {
+            const config = collectFormData();
+            document.getElementById('json-config').value = JSON.stringify(config, null, 2);
+        });
+
+        document.getElementById('page_size').addEventListener('change', () => {
+            const config = collectFormData();
+            document.getElementById('json-config').value = JSON.stringify(config, null, 2);
+        });
+
+        // Update form when JSON changes
+        document.getElementById('json-config').addEventListener('blur', updateFormFromJson);
+
+        // Load databases on page load
+        loadDatabases();
+    </script>
+</body>
+</html>
