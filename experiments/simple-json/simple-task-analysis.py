@@ -1,12 +1,9 @@
 import json
 
 files = [
-	["simple-task-experiment1d-T00M35-result1.json", .0,35],
-	["simple-task-experiment1d-T03M35-result1.json", .3,35],
-	["simple-task-experiment1d-T08M35-result1.json", .8,35],
-	["simple-task-experiment1d-T00M40-result1.json", .0,40],
-	["simple-task-experiment1d-T03M40-result1.json", .3,40],
-	["simple-task-experiment1d-T08M40-result1.json", .8,40]
+	["simple-task-experiment1d-modern-T00M41-result1.json", .0,41],
+	["simple-task-experiment1d-modern-T03M41-result1.json", .3,41],
+	["simple-task-experiment1d-modern-T08M41-result1.json", .8,41]
 ]
 
 experiments = []
@@ -44,9 +41,9 @@ labels = [
         str(files[0][1])+"-"+str(files[0][2]),
         str(files[1][1])+"-"+str(files[1][2]),
         str(files[2][1])+"-"+str(files[2][2]),
-        str(files[3][1])+"-"+str(files[3][2]),
-        str(files[4][1])+"-"+str(files[4][2]),
-        str(files[5][1])+"-"+str(files[5][2]),
+#        str(files[3][1])+"-"+str(files[3][2]),
+#        str(files[4][1])+"-"+str(files[4][2]),
+#        str(files[5][1])+"-"+str(files[5][2]),
     ]
 for i in range(0,len(experiments)):
     print("\t"+labels[i]+"\t\t\t\t",end="\t")
